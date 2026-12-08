@@ -12,7 +12,7 @@ class PrefsTest {
         val p = Prefs(MemoryPrefs())
         assertEquals(15f, p.speedKph)
         assertEquals(30f, p.radiusM)
-        assertEquals(true, p.speedRandom)
+        assertEquals(false, p.speedRandom)
         assertEquals(true, p.gpsDrift)
         assertEquals("", p.shape)
         assertEquals("50", p.shapeRadiusM)

@@ -1,6 +1,7 @@
 package com.example.mockwalker
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -41,6 +42,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.mockwalker.databinding.ActivityMainBinding
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +53,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.tileprovider.MapTileProviderBasic
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.MapTileIndex
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
@@ -57,6 +64,7 @@ import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.TilesOverlay
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -154,7 +162,7 @@ class MainActivity : AppCompatActivity() {
     // ---------- map ----------
 
     private fun setupMap() {
-        b.map.setTileSource(TileSourceFactory.MAPNIK)
+        applyMapType(prefs.mapType)
         b.map.setMultiTouchControls(true)
         b.map.zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
         b.map.controller.setZoom(18.0)
@@ -182,6 +190,12 @@ class MainActivity : AppCompatActivity() {
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
             isEnabled = false
         }
+        myLocationMarker = Marker(b.map).apply {
+            icon = dot(Color.rgb(25, 118, 210), 18)
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            title = "My GPS location"
+            isEnabled = false
+        }
         walkerMarker = Marker(b.map).apply {
             icon = walkerArrow(WALK_COLOR, 26)
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
@@ -200,9 +214,94 @@ class MainActivity : AppCompatActivity() {
 
         // events overlay goes last so it is on top and receives taps first
         b.map.overlays.addAll(
-            listOf(activeCircle, activeSlot, circle, polyline, centerMarker, walkerMarker, events)
+            listOf(activeCircle, activeSlot, circle, polyline, centerMarker, myLocationMarker, walkerMarker, events)
         )
         reloadLandmarks()
+    }
+
+    // ---------- map type ----------
+
+    private val labelOverlays = mutableListOf<TilesOverlay>() // hybrid only
+
+    private fun esriSource(name: String, service: String) =
+        object : OnlineTileSourceBase(
+            name, 0, 19, 256, "",
+            arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/$service/MapServer/tile/"),
+            "Tiles © Esri"
+        ) {
+            override fun getTileURLString(index: Long): String =
+                baseUrl + MapTileIndex.getZoom(index) + "/" + MapTileIndex.getY(index) + "/" + MapTileIndex.getX(index)
+        }
+
+    private val satelliteSource by lazy { esriSource("EsriWorldImagery", "World_Imagery") }
+    private val labelSource by lazy { esriSource("EsriPlaces", "Reference/World_Boundaries_and_Places") }
+    private val roadSource by lazy { esriSource("EsriTransport", "Reference/World_Transportation") }
+
+    /** MAP is OpenStreetMap, SATELLITE is Esri imagery, HYBRID adds road and place labels on top. */
+    private fun applyMapType(type: String) {
+        prefs.mapType = type
+        b.map.setTileSource(if (type == "MAP") TileSourceFactory.MAPNIK else satelliteSource)
+        labelOverlays.forEach {
+            b.map.overlays.remove(it)
+            it.onDetach(b.map)
+        }
+        labelOverlays.clear()
+        if (type == "HYBRID") {
+            // roads under place names, right above the base tiles and below everything drawn
+            labelOverlays += labelTiles(roadSource)
+            labelOverlays += labelTiles(labelSource)
+            b.map.overlays.addAll(0, labelOverlays)
+        }
+        b.map.invalidate()
+    }
+
+    private fun labelTiles(src: OnlineTileSourceBase) =
+        TilesOverlay(MapTileProviderBasic(applicationContext, src), applicationContext).apply {
+            loadingBackgroundColor = Color.TRANSPARENT
+            loadingLineColor = Color.TRANSPARENT
+        }
+
+    private fun showMapTypes() {
+        val types = listOf("MAP" to "Map", "SATELLITE" to "Satellite", "HYBRID" to "Hybrid")
+        val current = types.indexOfFirst { it.first == prefs.mapType }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Map type")
+            .setSingleChoiceItems(types.map { it.second }.toTypedArray(), current) { d, i ->
+                applyMapType(types[i].first)
+                d.dismiss()
+            }
+            .show()
+    }
+
+    // ---------- my location ----------
+
+    private lateinit var myLocationMarker: Marker
+
+    /** Centers the map on the phone's current GPS fix (the mocked one while a walk is running). */
+    @SuppressLint("MissingPermission")
+    private fun goToMyLocation() {
+        if (!hasLocationPermission()) {
+            requestPermissions()
+            return
+        }
+        val fused = LocationServices.getFusedLocationProviderClient(this)
+        val cts = CancellationTokenSource()
+        toast("Locating…")
+        fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+            .addOnSuccessListener { loc ->
+                if (loc != null) showMyLocation(GeoPoint(loc.latitude, loc.longitude))
+                else lastKnownLocation()?.let { showMyLocation(it) } ?: toast("No GPS fix yet, try again outdoors")
+            }
+            .addOnFailureListener {
+                lastKnownLocation()?.let { showMyLocation(it) } ?: toast("Location unavailable: ${it.message}")
+            }
+    }
+
+    private fun showMyLocation(p: GeoPoint) {
+        myLocationMarker.position = p
+        myLocationMarker.isEnabled = true
+        if (b.map.zoomLevelDouble < 17.0) b.map.controller.setZoom(18.0)
+        b.map.controller.animateTo(p)
     }
 
     private fun dot(color: Int, sizeDp: Int) = GradientDrawable().apply {
@@ -210,6 +309,30 @@ class MainActivity : AppCompatActivity() {
         setColor(color)
         setStroke(dp(2), Color.WHITE)
         setSize(dp(sizeDp), dp(sizeDp))
+    }
+
+    private val numberedDots = HashMap<Pair<Int, Int>, BitmapDrawable>()
+
+    /** Waypoint dot with its 1-based number inside, cached since long text routes have hundreds. */
+    private fun numberedDot(n: Int, color: Int): BitmapDrawable = numberedDots.getOrPut(n to color) {
+        val label = n.toString()
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = Color.WHITE
+            textSize = dp(10).toFloat()
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        val size = max(dp(18), (text.measureText(label) + dp(8)).roundToInt())
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val r = size / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = Color.WHITE
+        c.drawCircle(r, r, r, paint)
+        paint.color = color
+        c.drawCircle(r, r, r - dp(2), paint)
+        c.drawText(label, r, r - (text.ascent() + text.descent()) / 2, text)
+        BitmapDrawable(resources, bmp)
     }
 
     /** Red dot with a white arrowhead pointing up (north); rotated to the walking heading. */
@@ -235,7 +358,10 @@ class MainActivity : AppCompatActivity() {
         return BitmapDrawable(resources, bmp)
     }
 
-    private fun initialPoint(): GeoPoint {
+    private fun initialPoint(): GeoPoint =
+        lastKnownLocation() ?: GeoPoint(25.0330, 121.5654) // fallback view until the user picks a spot
+
+    private fun lastKnownLocation(): GeoPoint? {
         if (hasLocationPermission()) {
             try {
                 val lm = getSystemService(LOCATION_SERVICE) as LocationManager
@@ -249,7 +375,7 @@ class MainActivity : AppCompatActivity() {
             } catch (_: SecurityException) {
             }
         }
-        return GeoPoint(25.0330, 121.5654) // fallback view until the user picks a spot
+        return null
     }
 
     private fun onMapTap(p: GeoPoint) {
@@ -322,7 +448,7 @@ class MainActivity : AppCompatActivity() {
             waypoints.forEachIndexed { i, p ->
                 val m = Marker(b.map).apply {
                     position = p
-                    icon = dot(if (i == 0) Color.rgb(67, 160, 71) else Color.rgb(251, 140, 0), 16)
+                    icon = numberedDot(i + 1, if (i == 0) Color.rgb(67, 160, 71) else Color.rgb(251, 140, 0))
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 }
                 b.map.overlays.add(insertAt + waypointMarkers.size, m)
@@ -415,6 +541,8 @@ class MainActivity : AppCompatActivity() {
         b.btnPastePath.setOnClickListener { togglePlacing(Placing.PASTE) }
         b.btnRotatePath.setOnClickListener { showRotate() }
         b.btnLandmarks.setOnClickListener { showLandmarks() }
+        b.btnMyLocation.setOnClickListener { goToMyLocation() }
+        b.btnMapType.setOnClickListener { showMapTypes() }
 
         setMode(Mode.CIRCLE)
         onParamsChanged()
@@ -457,7 +585,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Chosen speed, plus the live one while a random-speed walk is running. */
     private fun renderSpeed() {
-        var text = String.format(Locale.US, "Speed: %.1f km/h", speedKph())
+        var text = String.format(Locale.US, "%.1f km/h", speedKph())
         if (speedRandom()) text += " ±5"
         if (running && speedRandom()) {
             text += String.format(Locale.US, " (now %.1f)", MockState.currentSpeedKph.value)
@@ -680,7 +808,7 @@ class MainActivity : AppCompatActivity() {
             toast("Choose a location first")
             return
         }
-        promptName("Save place", "Place ${store.places().size + 1}") { name ->
+        promptName("Save place", Naming.next("Place", store.places().map { it.name })) { name ->
             store.upsertPlace(SavedPlace(name, c.latitude, c.longitude, radiusM().roundToInt()))
             toast("Saved \"$name\"")
         }
@@ -785,7 +913,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addLandmark(p: GeoPoint, suggested: String?) {
-        promptName("New landmark", suggested ?: "Landmark ${landmarks.size + 1}") { name ->
+        promptName("New landmark", suggested ?: Naming.next("Landmark", landmarks.map { it.name })) { name ->
             val favorite = landmarks.any { it.name == name && it.favorite } // re-adding keeps the star
             store.upsertLandmark(SavedLandmark(name, p.latitude, p.longitude, favorite))
             reloadLandmarks()
@@ -951,7 +1079,7 @@ class MainActivity : AppCompatActivity() {
         val pts = waypoints.toList()
         val end = endMode()
         val breaks = waypointBreaks.toSet()
-        promptName("Save route", suggestedRouteName ?: "Route ${store.routes().size + 1}") { name ->
+        promptName("Save route", suggestedRouteName ?: Naming.next("Route", store.routes().map { it.name })) { name ->
             store.upsertRoute(SavedRoute(name, pts, end, breaks))
             toast("Saved \"$name\"")
         }
