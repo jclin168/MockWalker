@@ -6,7 +6,12 @@ import org.json.JSONObject
 import org.osmdroid.util.GeoPoint
 
 data class SavedPlace(val name: String, val lat: Double, val lon: Double, val radiusM: Int)
-data class SavedLandmark(val name: String, val lat: Double, val lon: Double, val favorite: Boolean = false)
+data class SavedLandmark(
+    val name: String, val lat: Double, val lon: Double,
+    val category: FavCategory? = null // null: not a favorite
+) {
+    val favorite get() = category != null
+}
 data class SavedRoute(
     val name: String,
     val points: List<GeoPoint>,
@@ -68,7 +73,7 @@ class Store(context: Context) {
                 out.add(
                     SavedLandmark(
                         o.getString("name"), o.getDouble("lat"), o.getDouble("lon"),
-                        o.optBoolean("fav", false)
+                        FavCategory.fromStored(o.optString("cat").ifEmpty { null }, o.optBoolean("fav", false))
                     )
                 )
             }
@@ -83,6 +88,7 @@ class Store(context: Context) {
             arr.put(
                 JSONObject().put("name", it.name).put("lat", it.lat)
                     .put("lon", it.lon).put("fav", it.favorite)
+                    .put("cat", it.category?.name ?: "")
             )
         }
         sp.edit().putString("landmarks", arr.toString()).apply()

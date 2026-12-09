@@ -41,12 +41,13 @@
             android:textAppearance="?attr/textAppearanceBodySmall" />
     </LinearLayout>
 
-    <ImageButton
+    <TextView
         android:id="@+id/btnFavorite"
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Favorite"
+        android:contentDescription="Favorite category"
         android:focusable="false"
-        android:src="@android:drawable/btn_star_big_off" />
+        android:gravity="center"
+        android:textSize="22sp" />
 </LinearLayout>
