@@ -16,10 +16,8 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.RadioButton
@@ -72,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
     private lateinit var icons: MarkerIcons
     private lateinit var layers: MapLayers
+    private lateinit var landmarkUi: LandmarksDialog
     private lateinit var circle: Polygon
     private lateinit var polyline: Polyline
     private lateinit var centerMarker: Marker
@@ -118,6 +117,10 @@ class MainActivity : AppCompatActivity() {
         store = Store(this)
         prefs = Prefs(this)
         icons = MarkerIcons(resources)
+        landmarkUi = LandmarksDialog(this, store, { landmarks }, ::reloadLandmarks) { p ->
+            b.map.controller.setZoom(18.0)
+            b.map.controller.animateTo(p)
+        }
 
         setupMap()
         setupControls()
@@ -421,7 +424,7 @@ class MainActivity : AppCompatActivity() {
         b.btnCutPath.setOnClickListener { cutPath() }
         b.btnPastePath.setOnClickListener { togglePlacing(RouteDraft.Placing.PASTE) }
         b.btnRotatePath.setOnClickListener { showRotate() }
-        b.btnLandmarks.setOnClickListener { showLandmarks() }
+        b.btnLandmarks.setOnClickListener { landmarkUi.show() }
         b.btnMyLocation.setOnClickListener { goToMyLocation() }
         b.btnMapType.setOnClickListener { showMapTypes() }
 
@@ -772,32 +775,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setFavorite(names: Set<String>, category: FavCategory?) {
-        store.saveLandmarks(store.landmarks().map { if (it.name in names) it.copy(category = category) else it })
-        reloadLandmarks()
-    }
-
-    /** Picks a favorite category for a landmark, or takes it off the favorites. */
-    private fun pickCategory(l: SavedLandmark, onDone: () -> Unit = {}) {
-        val cats = FavCategory.entries
-        val labels = cats.map { "${it.symbol}  ${it.label}" } +
-            if (l.favorite) listOf("Remove from favorites") else emptyList()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Favorite: ${l.name}")
-            .setSingleChoiceItems(labels.toTypedArray(), cats.indexOf(l.category)) { d, i ->
-                setFavorite(setOf(l.name), cats.getOrNull(i))
-                d.dismiss()
-                onDone()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun deleteLandmarks(names: Set<String>) {
-        store.saveLandmarks(store.landmarks().filterNot { it.name in names })
-        reloadLandmarks()
-    }
-
     private fun showLandmark(l: SavedLandmark) {
         val gp = GeoPoint(l.lat, l.lon)
         val actions = mutableListOf<Pair<String, () -> Unit>>()
@@ -811,141 +788,16 @@ class MainActivity : AppCompatActivity() {
             )
             Mode.LANDMARK -> {}
         }
-        actions.add((if (l.favorite) "Change favorite category" else "Add to favorites") to { pickCategory(l) })
-        if (l.favorite) actions.add("Remove from favorites" to { setFavorite(setOf(l.name), null) })
-        actions.add("Delete" to { deleteLandmarks(setOf(l.name)) })
+        actions.add(
+            (if (l.favorite) "Change favorite category" else "Add to favorites") to { landmarkUi.pickCategory(l) }
+        )
+        if (l.favorite) actions.add("Remove from favorites" to { landmarkUi.setFavorite(setOf(l.name), null) })
+        actions.add("Delete" to { landmarkUi.delete(setOf(l.name)) })
         MaterialAlertDialogBuilder(this)
             .setTitle((l.category?.let { it.symbol + " " } ?: "") + l.name)
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
             .setNegativeButton("Close", null)
             .show()
-    }
-
-    /** Landmarks by favorite category: tap a name to jump there, the symbol to set a category, check to delete. */
-    private fun showLandmarks() {
-        var filter: (SavedLandmark) -> Boolean = { true }
-        val selected = mutableSetOf<String>()
-        val shown = mutableListOf<SavedLandmark>()
-        var dlg: AlertDialog? = null
-
-        val empty = TextView(this).apply { setPadding(dp(24), dp(16), dp(24), dp(16)) }
-        val list = ListView(this)
-        val adapter = object : ArrayAdapter<SavedLandmark>(this, R.layout.item_landmark, shown) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = convertView ?: layoutInflater.inflate(R.layout.item_landmark, parent, false)
-                val l = shown[position]
-                val rows = this
-                v.findViewById<TextView>(R.id.tvName).text = l.name
-                v.findViewById<TextView>(R.id.tvSub).text =
-                    String.format(Locale.US, "%.5f, %.5f", l.lat, l.lon)
-                v.findViewById<CheckBox>(R.id.cbSelect).apply {
-                    setOnCheckedChangeListener(null) // recycled row, drop the old listener first
-                    isChecked = l.name in selected
-                    setOnCheckedChangeListener { _, checked ->
-                        if (checked) selected.add(l.name) else selected.remove(l.name)
-                        updateDeleteButton(dlg, selected.size)
-                    }
-                }
-                v.findViewById<TextView>(R.id.btnFavorite).apply {
-                    text = l.category?.symbol ?: "☆"
-                    setTextColor(l.category?.color ?: Color.GRAY)
-                    setOnClickListener {
-                        pickCategory(l) {
-                            refill(shown, filter, selected, rows, empty)
-                            updateDeleteButton(dlg, selected.size)
-                        }
-                    }
-                }
-                v.findViewById<View>(R.id.textArea).setOnClickListener {
-                    dlg?.dismiss()
-                    b.map.controller.setZoom(18.0)
-                    b.map.controller.animateTo(GeoPoint(l.lat, l.lon))
-                }
-                return v
-            }
-        }
-        list.adapter = adapter
-
-        // All, all favorites, then one choice per category that has landmarks
-        val choices = mutableListOf<Pair<String, (SavedLandmark) -> Boolean>>(
-            "All" to { _ -> true },
-            "Favorites" to { l -> l.favorite }
-        )
-        FavCategory.entries.filter { c -> landmarks.any { it.category == c } }
-            .forEach { c -> choices.add(c.symbol to { l -> l.category == c }) }
-        val filterGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.HORIZONTAL
-            setPadding(dp(20), 0, dp(20), 0)
-            val ids = choices.map { (label, _) ->
-                RadioButton(context).apply {
-                    id = View.generateViewId()
-                    text = label
-                }.also { addView(it) }.id
-            }
-            check(ids[0])
-            setOnCheckedChangeListener { _, id ->
-                filter = choices[ids.indexOf(id)].second
-                refill(shown, filter, selected, adapter, empty)
-                updateDeleteButton(dlg, selected.size)
-            }
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(HorizontalScrollView(context).apply { addView(filterGroup) })
-            addView(empty)
-            addView(list)
-        }
-        refill(shown, filter, selected, adapter, empty)
-
-        dlg = MaterialAlertDialogBuilder(this)
-            .setTitle("Landmarks")
-            .setView(content)
-            .setPositiveButton("Delete selected", null) // wired below so the dialog stays open
-            .setNegativeButton("Close", null)
-            .create()
-        dlg.setOnShowListener {
-            updateDeleteButton(dlg, selected.size)
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val names = selected.toSet()
-                MaterialAlertDialogBuilder(this)
-                    .setMessage("Delete ${names.size} landmark${if (names.size == 1) "" else "s"}?")
-                    .setPositiveButton("Delete") { _, _ ->
-                        deleteLandmarks(names)
-                        refill(shown, filter, selected, adapter, empty)
-                        updateDeleteButton(dlg, selected.size)
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
-            }
-        }
-        dlg.show()
-    }
-
-    /** Reloads the rows (favorites first, grouped by category) and drops selections no longer listed. */
-    private fun refill(
-        shown: MutableList<SavedLandmark>,
-        filter: (SavedLandmark) -> Boolean,
-        selected: MutableSet<String>,
-        adapter: ArrayAdapter<SavedLandmark>,
-        empty: TextView
-    ) {
-        shown.clear()
-        shown.addAll(landmarks.filter(filter).sortedBy { it.category?.ordinal ?: Int.MAX_VALUE })
-        selected.retainAll(shown.map { it.name }.toSet())
-        adapter.notifyDataSetChanged()
-        empty.text = if (landmarks.isNotEmpty()) {
-            "No favorites yet. Tap ☆ on a landmark to pick a category."
-        } else {
-            "No landmarks yet. Tap the map in Landmark mode to add one."
-        }
-        empty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
-    }
-
-    private fun updateDeleteButton(dlg: AlertDialog?, count: Int) {
-        dlg?.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
-            isEnabled = count > 0
-            text = if (count > 0) "Delete selected ($count)" else "Delete selected"
-        }
     }
 
     // ---------- saved routes ----------
