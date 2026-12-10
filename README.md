@@ -6,6 +6,11 @@ Android app that mocks GPS location while "walking" on an OpenStreetMap map (osm
 1. Open this folder in Android Studio (Koala or newer), let Gradle sync
 2. Run on a physical device or emulator (Android 8.0+)
 
+## Checks
+`./check.sh` runs what CI runs on every pull request: debug build, unit tests,
+ktlint and Android lint. Lint and Kotlin warnings fail the build. `./gradlew ktlintFormat`
+fixes most style findings.
+
 ## One-time device setup
 1. Settings > About phone > tap Build number 7 times to enable Developer options
 2. Settings > System > Developer options > Select mock location app > Mock Walker
