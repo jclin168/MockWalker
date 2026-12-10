@@ -21,9 +21,9 @@ class Prefs(private val sp: SharedPreferences) {
     var mapType by EnumPref("map_type", MapType.MAP)
 
     // ----- shapes & text dialog -----
-    // kept as the raw text of each field: blank and half-typed input must come back as typed
+    var shape by EnumPref("shape", Shape.SPIRAL)
 
-    var shape by StringPref("shape", "")
+    // the rest are kept as the raw text of each field: blank and half-typed input must come back as typed
     var shapeRadiusM by StringPref("shape_radius_m", "50")
     var letterHeightM by StringPref("letter_height_m", "40")
     var rotationDeg by StringPref("rotation_deg", "0")

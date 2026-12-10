@@ -115,7 +115,7 @@ class ShapesDialog(
             pitchLabel.visibility = etText.visibility
             etPitch.visibility = etText.visibility
         }
-        val lastShape = shapes.indexOfFirst { it.name == prefs.shape }.coerceAtLeast(0)
+        val lastShape = shapes.indexOf(prefs.shape)
         group.check(group.getChildAt(lastShape).id)
 
         val content = LinearLayout(activity).apply {
@@ -144,7 +144,7 @@ class ShapesDialog(
             .setPositiveButton("Create") { _, _ ->
                 val shape = shapes[group.findViewById<View>(group.checkedRadioButtonId).tag as Int]
                 stashSize()
-                prefs.shape = shape.name
+                prefs.shape = shape
                 prefs.rotationDeg = etRotation.text.toString().trim()
                 prefs.text = etText.text.toString().trim()
                 prefs.pitchM = etPitch.text.toString().trim()

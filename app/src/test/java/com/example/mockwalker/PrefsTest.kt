@@ -13,7 +13,7 @@ class PrefsTest {
         assertEquals(30f, p.radiusM)
         assertEquals(false, p.speedRandom)
         assertEquals(true, p.gpsDrift)
-        assertEquals("", p.shape)
+        assertEquals(Shape.SPIRAL, p.shape)
         assertEquals("50", p.shapeRadiusM)
         assertEquals("40", p.letterHeightM)
         assertEquals("0", p.rotationDeg)
@@ -42,7 +42,7 @@ class PrefsTest {
             radiusM = 250f
             speedRandom = false
             gpsDrift = false
-            shape = "TEXT"
+            shape = Shape.TEXT
             shapeRadiusM = "120"
             letterHeightM = "75"
             rotationDeg = "-30"
@@ -54,7 +54,7 @@ class PrefsTest {
         assertEquals(250f, p.radiusM)
         assertFalse(p.speedRandom)
         assertFalse(p.gpsDrift)
-        assertEquals("TEXT", p.shape)
+        assertEquals(Shape.TEXT, p.shape)
         assertEquals("120", p.shapeRadiusM)
         assertEquals("75", p.letterHeightM)
         assertEquals("-30", p.rotationDeg)

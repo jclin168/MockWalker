@@ -920,7 +920,11 @@ class MainActivity : AppCompatActivity() {
         if (draft.points.size < 2) return
         val original = draft.points.toList()
         val pivot = PathTransform.center(original)
+
+        // starting a walk hands the draft off and clears it; then there is nothing left to turn
+        fun stillSame() = draft.points.size == original.size
         fun preview(deg: Double) {
+            if (!stillSame()) return
             draft.reshape(PathTransform.rotate(original, deg, pivot))
             redrawRoute()
         }
@@ -967,11 +971,11 @@ class MainActivity : AppCompatActivity() {
             .setView(content)
             .setPositiveButton("OK") { _, _ -> refreshAll() }
             .setNegativeButton("Cancel") { _, _ ->
-                draft.reshape(original)
+                if (stillSame()) draft.reshape(original)
                 refreshAll()
             }
             .setOnCancelListener {
-                draft.reshape(original)
+                if (stillSame()) draft.reshape(original)
                 refreshAll()
             }
             .show()
