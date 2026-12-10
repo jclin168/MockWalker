@@ -20,8 +20,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -419,7 +417,7 @@ class MainActivity : AppCompatActivity() {
         }
         b.btnSaveRoute.setOnClickListener { saveRoute() }
         b.btnRoutes.setOnClickListener { showRoutes() }
-        b.btnShapes.setOnClickListener { showShapes() }
+        b.btnShapes.setOnClickListener { ShapesDialog(this, prefs, ::applyShape).show() }
         b.btnMovePath.setOnClickListener { togglePlacing(RouteDraft.Placing.MOVE) }
         b.btnCutPath.setOnClickListener { cutPath() }
         b.btnPastePath.setOnClickListener { togglePlacing(RouteDraft.Placing.PASTE) }
@@ -862,160 +860,17 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- generated shapes and text ----------
 
-    private enum class Shape(val label: String) {
-        SPIRAL("Spiral"),
-        TRIANGLE("Triangle"),
-        PENTAGON("Pentagon"),
-        HEXAGON("Hexagon"),
-        TEXT("Text")
-    }
-
     /** Replaces the waypoints with a shape centered on the middle of the map; Save stores it as a route. */
-    private fun showShapes() {
-        val shapes = Shape.values()
-        val group = RadioGroup(this)
-        shapes.forEachIndexed { i, s ->
-            group.addView(
-                RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = s.label
-                    tag = i
-                }
-            )
-        }
-        val sizeLabel = TextView(this).apply { setPadding(0, dp(12), 0, 0) }
-        val etSize = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setSingleLine()
-        }
-        val etText = EditText(this).apply {
-            hint = "Letters A-Z and digits 0-9"
-            setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-        }
-        val pitchLabel = TextView(this).apply { setPadding(0, dp(12), 0, 0) }
-        val etPitch = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setSingleLine()
-        }
-
-        // the blank-field hint follows the letter height, so it always shows the real default
-        fun updatePitchHint() {
-            val h = etSize.text.toString().toDoubleOrNull()
-            etPitch.hint = if (h != null && h > 0) {
-                String.format(Locale.US, "Blank = %.0f m (default)", ShapeGen.defaultPitchM(h))
-            } else {
-                "Blank = default"
-            }
-        }
-        etSize.doAfterTextChanged { updatePitchHint() }
-        val etRotation = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or
-                InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setSingleLine()
-            setText(prefs.rotationDeg)
-        }
-        etText.setText(prefs.text)
-        etPitch.setText(prefs.pitchM)
-        // each kind keeps its own last size; switching kinds stashes the one being left
-        var sizeIsText: Boolean? = null
-        fun stashSize() {
-            when (sizeIsText) {
-                true -> prefs.letterHeightM = etSize.text.toString().trim()
-                false -> prefs.shapeRadiusM = etSize.text.toString().trim()
-                null -> {}
-            }
-        }
-        group.setOnCheckedChangeListener { g, checkedId ->
-            val isText = shapes[g.findViewById<View>(checkedId).tag as Int] == Shape.TEXT
-            if (isText != sizeIsText) {
-                stashSize()
-                sizeIsText = isText
-                sizeLabel.text = if (isText) "Letter height (m)" else "Radius (m)"
-                etSize.setText(if (isText) prefs.letterHeightM else prefs.shapeRadiusM)
-            }
-            etText.visibility = if (isText) View.VISIBLE else View.GONE
-            pitchLabel.visibility = etText.visibility
-            etPitch.visibility = etText.visibility
-        }
-        val lastShape = shapes.indexOfFirst { it.name == prefs.shape }.coerceAtLeast(0)
-        group.check(group.getChildAt(lastShape).id)
-
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(group)
-            addView(sizeLabel)
-            addView(etSize)
-            addView(
-                TextView(context).apply {
-                    text = "Rotation (degrees, clockwise)"
-                    setPadding(0, dp(12), 0, 0)
-                }
-            )
-            addView(etRotation)
-            addView(etText)
-            pitchLabel.text = "Letter pitch (m), start of one letter to the next"
-            addView(pitchLabel)
-            addView(etPitch)
-        }
-        updatePitchHint()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Shapes & text")
-            .setMessage("Centered on the middle of the map. Replaces the current waypoints.")
-            .setView(content)
-            .setPositiveButton("Create") { _, _ ->
-                val shape = shapes[group.findViewById<View>(group.checkedRadioButtonId).tag as Int]
-                stashSize()
-                prefs.shape = shape.name
-                prefs.rotationDeg = etRotation.text.toString().trim()
-                prefs.text = etText.text.toString().trim()
-                prefs.pitchM = etPitch.text.toString().trim()
-                val size = etSize.text.toString().toDoubleOrNull()
-                if (size == null || size !in 5.0..5000.0) {
-                    toast("Size must be between 5 and 5000 m")
-                    return@setPositiveButton
-                }
-                val rotation = etRotation.text.toString().toDoubleOrNull() ?: 0.0
-                val pitchText = etPitch.text.toString().trim()
-                val pitch = if (shape == Shape.TEXT && pitchText.isNotEmpty()) {
-                    val p = pitchText.toDoubleOrNull()
-                    if (p == null || p !in 1.0..10000.0) {
-                        toast("Pitch must be between 1 and 10000 m, or blank for the default")
-                        return@setPositiveButton
-                    }
-                    p
-                } else {
-                    null
-                }
-                applyShape(shape, size, rotation, etText.text.toString().trim(), pitch)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
     private fun applyShape(shape: Shape, sizeM: Double, rotationDeg: Double, text: String, pitchM: Double? = null) {
         val c = b.map.mapCenter.let { GeoPoint(it.latitude, it.longitude) }
-        val result = when (shape) {
-            Shape.SPIRAL -> ShapeGen.spiral(c, sizeM, rotationDeg)
-            Shape.TRIANGLE -> ShapeGen.polygon(c, 3, sizeM, rotationDeg)
-            Shape.PENTAGON -> ShapeGen.polygon(c, 5, sizeM, rotationDeg)
-            Shape.HEXAGON -> ShapeGen.polygon(c, 6, sizeM, rotationDeg)
-            Shape.TEXT -> ShapeGen.text(c, text, sizeM, rotationDeg, pitchM)
-        }
+        val result = shape.generate(c, sizeM, rotationDeg, text, pitchM)
         val pts = result?.points
         if (pts == null || pts.size < 2) {
             toast("Enter text using letters A-Z or digits 0-9")
             return
         }
-        // polygons close on themselves; spiral and text read best walked once
-        b.endGroup.check(
-            when (shape) {
-                Shape.TRIANGLE, Shape.PENTAGON, Shape.HEXAGON -> R.id.btnEndLoop
-                else -> R.id.btnEndOnce
-            }
-        )
-        draft.replace(pts, result.breaks, if (shape == Shape.TEXT) "Text $text" else shape.label)
+        checkEndMode(shape.endMode)
+        draft.replace(pts, result.breaks, shape.routeName(text))
         refreshAll()
         zoomToPoints(pts)
     }
