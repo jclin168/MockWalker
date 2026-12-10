@@ -1,6 +1,12 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jlleitschuh.gradle.ktlint")
+}
+
+ktlint {
+    version.set("1.3.1")
+    android.set(true)
 }
 
 android {
@@ -31,6 +37,23 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        allWarningsAsErrors = true
+    }
+    lint {
+        warningsAsErrors = true
+        abortOnError = true
+        checkDependencies = false
+        // English-only app, its UI text lives in code and layouts on purpose
+        disable += "HardcodedText"
+        disable += "SetTextI18n"
+        // these fire when a new library or SDK ships, not when the code changes; upgrades are done on purpose
+        disable += "GradleDependency"
+        disable += "NewerVersionAvailable"
+        disable += "OldTargetApi"
+        disable += "AndroidGradlePluginVersion"
+    }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
     buildFeatures {
         viewBinding = true
@@ -47,4 +70,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
+    // the real org.json, android.jar only has stubs that throw in JVM tests
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.test:core:1.6.1")
 }

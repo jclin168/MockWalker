@@ -1,14 +1,18 @@
 package com.example.mockwalker
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.util.GeoPoint
 
 data class SavedPlace(val name: String, val lat: Double, val lon: Double, val radiusM: Int)
 data class SavedLandmark(
-    val name: String, val lat: Double, val lon: Double,
-    val category: FavCategory? = null // null: not a favorite
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    // null: not a favorite
+    val category: FavCategory? = null
 ) {
     val favorite get() = category != null
 }
@@ -16,13 +20,15 @@ data class SavedRoute(
     val name: String,
     val points: List<GeoPoint>,
     val endMode: EndMode,
-    val breaks: Set<Int> = emptySet() // pen-up jumps, see RoutePath
+    // pen-up jumps, see RoutePath
+    val breaks: Set<Int> = emptySet()
 )
 
 /** Persists favorite places, landmarks and routes as JSON in SharedPreferences. */
-class Store(context: Context) {
-    private val sp = context.applicationContext
-        .getSharedPreferences("mockwalker_store", Context.MODE_PRIVATE)
+class Store(private val sp: SharedPreferences) {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences("mockwalker_store", Context.MODE_PRIVATE)
+    )
 
     // ----- places -----
 
@@ -34,7 +40,9 @@ class Store(context: Context) {
                 val o = arr.getJSONObject(i)
                 out.add(
                     SavedPlace(
-                        o.getString("name"), o.getDouble("lat"), o.getDouble("lon"),
+                        o.getString("name"),
+                        o.getDouble("lat"),
+                        o.getDouble("lon"),
                         o.optInt("radius", 30)
                     )
                 )
@@ -72,7 +80,9 @@ class Store(context: Context) {
                 val o = arr.getJSONObject(i)
                 out.add(
                     SavedLandmark(
-                        o.getString("name"), o.getDouble("lat"), o.getDouble("lon"),
+                        o.getString("name"),
+                        o.getDouble("lat"),
+                        o.getDouble("lon"),
                         FavCategory.fromStored(o.optString("cat").ifEmpty { null }, o.optBoolean("fav", false))
                     )
                 )

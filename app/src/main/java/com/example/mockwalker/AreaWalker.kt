@@ -1,9 +1,9 @@
 package com.example.mockwalker
 
-import org.osmdroid.util.GeoPoint
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
+import org.osmdroid.util.GeoPoint
 
 /**
  * Random walk inside the polygon formed by [area] (closed back to the first point).
@@ -16,7 +16,7 @@ class AreaWalker(
     area: List<GeoPoint>,
     private val minHoldSec: Double = 4.0,
     private val maxHoldSec: Double = 6.0,
-    private val random: Random = Random.Default,
+    private val random: Random = Random.Default
 ) {
     private val origin = PathTransform.center(area)
     private val mPerDegLat = 111_320.0
@@ -40,18 +40,24 @@ class AreaWalker(
     init {
         // start in the middle when it is inside, otherwise at a random inside point, else the first corner
         if (!inside(0.0, 0.0)) {
-            val minX = xs.min(); val maxX = xs.max(); val minY = ys.min(); val maxY = ys.max()
+            val minX = xs.min()
+            val maxX = xs.max()
+            val minY = ys.min()
+            val maxY = ys.max()
             var found = false
             for (i in 0 until 500) {
                 val px = random.nextDouble(minX, maxX + 1e-9)
                 val py = random.nextDouble(minY, maxY + 1e-9)
                 if (inside(px, py)) {
-                    x = px; y = py; found = true
+                    x = px
+                    y = py
+                    found = true
                     break
                 }
             }
             if (!found && xs.isNotEmpty()) {
-                x = xs[0]; y = ys[0]
+                x = xs[0]
+                y = ys[0]
             }
         }
     }
@@ -98,7 +104,9 @@ class AreaWalker(
         for (i in xs.indices) {
             if ((ys[i] > py) != (ys[j] > py) &&
                 px < (xs[j] - xs[i]) * (py - ys[i]) / (ys[j] - ys[i]) + xs[i]
-            ) c = !c
+            ) {
+                c = !c
+            }
             j = i
         }
         return c

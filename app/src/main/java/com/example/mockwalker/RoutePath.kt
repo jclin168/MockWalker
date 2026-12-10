@@ -1,7 +1,7 @@
 package com.example.mockwalker
 
-import org.osmdroid.util.GeoPoint
 import kotlin.math.min
+import org.osmdroid.util.GeoPoint
 
 /** RANDOM wanders inside the area the waypoints enclose instead of following the line (see AreaWalker). */
 enum class EndMode { ONCE, PING_PONG, LOOP, RANDOM }
@@ -44,10 +44,16 @@ class RoutePath(points: List<GeoPoint>, val endMode: EndMode, breaks: Set<Int> =
 
     init {
         for (i in 1 until nodes.size) {
-            cum[i] = cum[i - 1] + if (i in this.breaks) 0.0 else GeoMath.distance(
-                nodes[i - 1].latitude, nodes[i - 1].longitude,
-                nodes[i].latitude, nodes[i].longitude
-            )
+            cum[i] = cum[i - 1] + if (i in this.breaks) {
+                0.0
+            } else {
+                GeoMath.distance(
+                    nodes[i - 1].latitude,
+                    nodes[i - 1].longitude,
+                    nodes[i].latitude,
+                    nodes[i].longitude
+                )
+            }
         }
         totalM = if (nodes.isEmpty()) 0.0 else cum.last()
     }
@@ -70,7 +76,9 @@ class RoutePath(points: List<GeoPoint>, val endMode: EndMode, breaks: Set<Int> =
                 if (m > totalM) {
                     reverse = true
                     2 * totalM - m
-                } else m
+                } else {
+                    m
+                }
             }
         }
         var i = 0

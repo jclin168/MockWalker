@@ -15,7 +15,7 @@ class RandomDrift(
     private val minHoldSec: Double = 4.0,
     private val maxHoldSec: Double = 12.0,
     private val jump: Boolean = false,
-    private val random: Random = Random.Default,
+    private val random: Random = Random.Default
 ) {
     var offset = 0.0
         private set
