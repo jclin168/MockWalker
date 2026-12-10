@@ -90,25 +90,9 @@ class MainActivity : AppCompatActivity() {
 
     private var mode = Mode.CIRCLE
     private var center: GeoPoint? = null
-    private var suggestedRouteName: String? = null // default name offered by Save after a shape
-    private val waypoints = mutableListOf<GeoPoint>()
-    private val waypointBreaks = mutableSetOf<Int>() // indices that start a new stroke (pen-up jump)
+    private val draft = RouteDraft()
     private val routeLines = mutableListOf<Polyline>() // one per stroke, drawn where `polyline` sits
 
-    /** A path lifted off the editor, kept until it is pasted again. */
-    private data class ClippedPath(
-        val points: List<GeoPoint>,
-        val breaks: Set<Int>,
-        val endMode: EndMode,
-        val name: String?
-    )
-
-    private var clipboard: ClippedPath? = null
-
-    /** What the next map tap or search places: the drawn path itself, or the clipboard. */
-    private enum class Placing { MOVE, PASTE }
-
-    private var placing: Placing? = null
     private var running = false
 
     private val permLauncher =
@@ -276,7 +260,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onMapTap(p: GeoPoint) {
-        if (mode == Mode.ROUTE && placing != null) {
+        if (mode == Mode.ROUTE && draft.placing != null) {
             // a tapped landmark is a handy anchor, put the path's center on it
             placePath(landmarkAt(p)?.let { GeoPoint(it.lat, it.lon) } ?: p)
             return
@@ -288,7 +272,7 @@ class MainActivity : AppCompatActivity() {
         when (mode) {
             Mode.CIRCLE -> selectCenter(p)
             Mode.ROUTE -> {
-                waypoints.add(p)
+                draft.add(p)
                 refreshAll()
             }
             Mode.LANDMARK -> addLandmark(p, null)
@@ -302,7 +286,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshAll() {
-        if (placing == Placing.MOVE && waypoints.isEmpty()) placing = null
         updatePathButtons()
         redrawCircle()
         redrawRoute()
@@ -342,7 +325,7 @@ class MainActivity : AppCompatActivity() {
                 routeLines.add(line)
             }
             val insertAt = b.map.overlays.indexOf(walkerMarker) // keep the walker on top
-            waypoints.forEachIndexed { i, p ->
+            draft.points.forEachIndexed { i, p ->
                 val m = Marker(b.map).apply {
                     position = p
                     icon = icons.numberedDot(i + 1, if (i == 0) Color.rgb(67, 160, 71) else Color.rgb(251, 140, 0))
@@ -355,7 +338,7 @@ class MainActivity : AppCompatActivity() {
         b.map.invalidate()
     }
 
-    private fun currentPath() = RoutePath(waypoints, endMode(), waypointBreaks)
+    private fun currentPath() = draft.toPath(endMode())
 
     private fun endMode() = when (b.endGroup.checkedButtonId) {
         R.id.btnEndPingPong -> EndMode.PING_PONG
@@ -424,22 +407,19 @@ class MainActivity : AppCompatActivity() {
         b.btnSavePlace.setOnClickListener { savePlace() }
         b.btnPlaces.setOnClickListener { showPlaces() }
         b.btnUndo.setOnClickListener {
-            waypoints.removeLastOrNull()
-            waypointBreaks.removeAll { it >= waypoints.size }
+            draft.undo()
             refreshAll()
         }
         b.btnClear.setOnClickListener {
-            waypoints.clear()
-            waypointBreaks.clear()
-            suggestedRouteName = null
+            draft.clear()
             refreshAll()
         }
         b.btnSaveRoute.setOnClickListener { saveRoute() }
         b.btnRoutes.setOnClickListener { showRoutes() }
         b.btnShapes.setOnClickListener { showShapes() }
-        b.btnMovePath.setOnClickListener { togglePlacing(Placing.MOVE) }
+        b.btnMovePath.setOnClickListener { togglePlacing(RouteDraft.Placing.MOVE) }
         b.btnCutPath.setOnClickListener { cutPath() }
-        b.btnPastePath.setOnClickListener { togglePlacing(Placing.PASTE) }
+        b.btnPastePath.setOnClickListener { togglePlacing(RouteDraft.Placing.PASTE) }
         b.btnRotatePath.setOnClickListener { showRotate() }
         b.btnLandmarks.setOnClickListener { showLandmarks() }
         b.btnMyLocation.setOnClickListener { goToMyLocation() }
@@ -451,7 +431,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setMode(m: Mode) {
         mode = m
-        placing = null
+        draft.cancelPlacing()
         b.circleGroup.visibility = if (m == Mode.CIRCLE) View.VISIBLE else View.GONE
         b.routeGroup.visibility = if (m == Mode.ROUTE) View.VISIBLE else View.GONE
         b.landmarkGroup.visibility = if (m == Mode.LANDMARK) View.VISIBLE else View.GONE
@@ -499,7 +479,7 @@ class MainActivity : AppCompatActivity() {
             Mode.CIRCLE -> center?.let {
                 String.format(Locale.US, "Center: %.6f, %.6f", it.latitude, it.longitude)
             } ?: "Tap the map to choose a location"
-            Mode.ROUTE -> "Route: ${waypoints.size} waypoints"
+            Mode.ROUTE -> "Route: ${draft.points.size} waypoints"
             Mode.LANDMARK -> "Landmarks: ${landmarks.size}"
         }
     }
@@ -524,21 +504,21 @@ class MainActivity : AppCompatActivity() {
                 String.format(Locale.US, "Circumference %.0f m, one lap %s", circ, mmss(circ / (v / 3.6)))
             }
             Mode.ROUTE ->
-                if (placing == Placing.MOVE) {
+                if (draft.placing == RouteDraft.Placing.MOVE) {
                     "Tap the map or search a place to move the route's center there"
-                } else if (placing == Placing.PASTE) {
+                } else if (draft.placing == RouteDraft.Placing.PASTE) {
                     "Tap the map or search a place to paste the route centered there"
                 } else if (endMode() == EndMode.RANDOM) {
-                    if (waypoints.size < 3) {
+                    if (draft.points.size < 3) {
                         "Tap the map to outline an area with at least 3 waypoints"
                     } else {
                         String.format(
                             Locale.US,
                             "Area %.0f m², random walk, new direction about every 5 s",
-                            AreaWalker.areaM2(waypoints)
+                            AreaWalker.areaM2(draft.points)
                         )
                     }
-                } else if (waypoints.size < 2) {
+                } else if (draft.points.size < 2) {
                     if (activeWalk != null) {
                         "Tap the map to draw another route"
                     } else {
@@ -589,11 +569,11 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             Mode.ROUTE -> {
-                if (waypoints.size < 2) {
+                if (draft.points.size < 2) {
                     toast("Add at least 2 waypoints")
                     return
                 }
-                if (endMode() == EndMode.RANDOM && waypoints.size < 3) {
+                if (endMode() == EndMode.RANDOM && draft.points.size < 3) {
                     toast("A random-walk area needs at least 3 waypoints")
                     return
                 }
@@ -601,14 +581,14 @@ class MainActivity : AppCompatActivity() {
                 intent.putExtra(MockLocationService.EXTRA_MODE, "route")
                     .putExtra(
                         MockLocationService.EXTRA_PATH_LATS,
-                        DoubleArray(waypoints.size) { waypoints[it].latitude }
+                        DoubleArray(draft.points.size) { draft.points[it].latitude }
                     )
                     .putExtra(
                         MockLocationService.EXTRA_PATH_LONS,
-                        DoubleArray(waypoints.size) { waypoints[it].longitude }
+                        DoubleArray(draft.points.size) { draft.points[it].longitude }
                     )
                     .putExtra(MockLocationService.EXTRA_END_MODE, endMode().ordinal)
-                    .putExtra(MockLocationService.EXTRA_PATH_BREAKS, waypointBreaks.toIntArray())
+                    .putExtra(MockLocationService.EXTRA_PATH_BREAKS, draft.breaks.toIntArray())
             }
         }
         ContextCompat.startForegroundService(this, intent)
@@ -675,9 +655,7 @@ class MainActivity : AppCompatActivity() {
                 if (handOffDraft) {
                     // the started route now lives in the service, free the editor for the next one
                     handOffDraft = false
-                    waypoints.clear()
-                    waypointBreaks.clear()
-                    suggestedRouteName = null
+                    draft.clear()
                 }
             }
             null -> {}
@@ -827,7 +805,7 @@ class MainActivity : AppCompatActivity() {
             Mode.CIRCLE -> actions.add("Set as center" to { selectCenter(gp) })
             Mode.ROUTE -> actions.add(
                 "Add waypoint" to {
-                    waypoints.add(gp)
+                    draft.add(gp)
                     refreshAll()
                 }
             )
@@ -973,14 +951,14 @@ class MainActivity : AppCompatActivity() {
     // ---------- saved routes ----------
 
     private fun saveRoute() {
-        if (waypoints.size < 2) {
+        if (draft.points.size < 2) {
             toast("Add at least 2 waypoints first")
             return
         }
-        val pts = waypoints.toList()
+        val pts = draft.points.toList()
         val end = endMode()
-        val breaks = waypointBreaks.toSet()
-        promptName("Save route", suggestedRouteName ?: Naming.next("Route", store.routes().map { it.name })) { name ->
+        val breaks = draft.breaks.toSet()
+        promptName("Save route", draft.suggestedName ?: Naming.next("Route", store.routes().map { it.name })) { name ->
             store.upsertRoute(SavedRoute(name, pts, end, breaks))
             toast("Saved \"$name\"")
         }
@@ -1013,11 +991,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadRoute(r: SavedRoute) {
         b.modeGroup.check(R.id.btnModeRoute)
         checkEndMode(r.endMode)
-        waypoints.clear()
-        waypoints.addAll(r.points)
-        waypointBreaks.clear()
-        waypointBreaks.addAll(r.breaks)
-        suggestedRouteName = null
+        draft.replace(r.points, r.breaks)
         refreshAll()
         zoomToPoints(r.points)
     }
@@ -1189,11 +1163,7 @@ class MainActivity : AppCompatActivity() {
                 else -> R.id.btnEndOnce
             }
         )
-        waypoints.clear()
-        waypoints.addAll(pts)
-        waypointBreaks.clear()
-        waypointBreaks.addAll(result.breaks)
-        suggestedRouteName = if (shape == Shape.TEXT) "Text $text" else shape.label
+        draft.replace(pts, result.breaks, if (shape == Shape.TEXT) "Text $text" else shape.label)
         refreshAll()
         zoomToPoints(pts)
     }
@@ -1201,54 +1171,32 @@ class MainActivity : AppCompatActivity() {
     // ---------- move, cut / paste, rotate ----------
 
     private fun updatePathButtons() {
-        val hasPath = waypoints.isNotEmpty()
+        val hasPath = draft.points.isNotEmpty()
         b.btnMovePath.isEnabled = hasPath
         b.btnCutPath.isEnabled = hasPath
-        b.btnRotatePath.isEnabled = waypoints.size >= 2
-        b.btnPastePath.isEnabled = clipboard != null
-        b.btnMovePath.text = if (placing == Placing.MOVE) "Cancel" else "Move"
-        b.btnPastePath.text = if (placing == Placing.PASTE) "Cancel" else "Paste"
+        b.btnRotatePath.isEnabled = draft.points.size >= 2
+        b.btnPastePath.isEnabled = draft.clipboard != null
+        b.btnMovePath.text = if (draft.placing == RouteDraft.Placing.MOVE) "Cancel" else "Move"
+        b.btnPastePath.text = if (draft.placing == RouteDraft.Placing.PASTE) "Cancel" else "Paste"
     }
 
     /** Waits for a tap or search to place the path; pressing the same button again cancels. */
-    private fun togglePlacing(what: Placing) {
-        placing = if (placing == what) null else what
+    private fun togglePlacing(what: RouteDraft.Placing) {
+        draft.togglePlacing(what)
         refreshAll()
     }
 
     private fun cutPath() {
-        if (waypoints.isEmpty()) return
-        clipboard = ClippedPath(waypoints.toList(), waypointBreaks.toSet(), endMode(), suggestedRouteName)
-        waypoints.clear()
-        waypointBreaks.clear()
-        suggestedRouteName = null
-        placing = null
+        if (!draft.cut(endMode())) return
         refreshAll()
         toast("Route cut. Tap Paste, then tap the map or search where it goes")
     }
 
     private fun placePath(target: GeoPoint) {
-        when (placing) {
-            Placing.MOVE -> {
-                val moved = PathTransform.moveTo(waypoints, target)
-                waypoints.clear()
-                waypoints.addAll(moved)
-            }
-            Placing.PASTE -> {
-                val c = clipboard ?: return
-                // pasting replaces the draft; the clipboard is kept so it can be pasted again
-                checkEndMode(c.endMode)
-                waypoints.clear()
-                waypoints.addAll(PathTransform.moveTo(c.points, target))
-                waypointBreaks.clear()
-                waypointBreaks.addAll(c.breaks)
-                suggestedRouteName = c.name
-            }
-            null -> return
-        }
-        placing = null
+        val placed = draft.placeAt(target) ?: return
+        placed.endMode?.let { checkEndMode(it) }
         refreshAll()
-        zoomToPoints(waypoints)
+        zoomToPoints(draft.points)
     }
 
     private fun checkEndMode(m: EndMode) = b.endGroup.check(
@@ -1262,12 +1210,11 @@ class MainActivity : AppCompatActivity() {
 
     /** Turns the drawn path around its center with a live preview; Cancel puts it back. */
     private fun showRotate() {
-        if (waypoints.size < 2) return
-        val original = waypoints.toList()
+        if (draft.points.size < 2) return
+        val original = draft.points.toList()
         val pivot = PathTransform.center(original)
         fun preview(deg: Double) {
-            waypoints.clear()
-            waypoints.addAll(PathTransform.rotate(original, deg, pivot))
+            draft.reshape(PathTransform.rotate(original, deg, pivot))
             redrawRoute()
         }
 
@@ -1313,13 +1260,11 @@ class MainActivity : AppCompatActivity() {
             .setView(content)
             .setPositiveButton("OK") { _, _ -> refreshAll() }
             .setNegativeButton("Cancel") { _, _ ->
-                waypoints.clear()
-                waypoints.addAll(original)
+                draft.reshape(original)
                 refreshAll()
             }
             .setOnCancelListener {
-                waypoints.clear()
-                waypoints.addAll(original)
+                draft.reshape(original)
                 refreshAll()
             }
             .show()
@@ -1415,7 +1360,7 @@ class MainActivity : AppCompatActivity() {
         when (mode) {
             Mode.CIRCLE -> selectCenter(p)
             Mode.LANDMARK -> addLandmark(p, label)
-            Mode.ROUTE -> if (placing != null) placePath(p)
+            Mode.ROUTE -> if (draft.placing != null) placePath(p)
         }
     }
 
