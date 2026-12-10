@@ -755,7 +755,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderRunning(isRunning: Boolean) {
         running = isRunning
-        b.btnStart.text = if (isRunning) "Stop walking" else "Start walking"
+        b.btnStart.text = if (isRunning) "Stop" else "Start"
         if (!isRunning) {
             walkerMarker.isEnabled = false
             b.map.invalidate()

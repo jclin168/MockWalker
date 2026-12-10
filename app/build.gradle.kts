@@ -52,6 +52,9 @@ android {
         disable += "OldTargetApi"
         disable += "AndroidGradlePluginVersion"
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
     buildFeatures {
         viewBinding = true
         buildConfig = true
@@ -69,4 +72,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // the real org.json, android.jar only has stubs that throw in JVM tests
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.test:core:1.6.1")
 }
