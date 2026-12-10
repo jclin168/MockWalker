@@ -5,14 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Typeface
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.GradientDrawable
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
@@ -48,40 +41,25 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.tileprovider.MapTileProviderBasic
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.TilesOverlay
-
-// OSM tile and Nominatim policies require a distinct, stable User-Agent naming the app;
-// the package name (com.example.*) or a library default gets blocked
-private const val USER_AGENT = "MockWalker/${BuildConfig.VERSION_NAME} (Android)"
 
 private val WALK_COLOR = Color.rgb(229, 57, 53) // the walker and whatever it is walking
-private val LANDMARK_COLOR = Color.rgb(142, 36, 170)
 
 class MainActivity : AppCompatActivity() {
 
@@ -92,6 +70,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private lateinit var store: Store
     private lateinit var prefs: Prefs
+    private lateinit var icons: MarkerIcons
+    private lateinit var layers: MapLayers
     private lateinit var circle: Polygon
     private lateinit var polyline: Polyline
     private lateinit var centerMarker: Marker
@@ -143,7 +123,7 @@ class MainActivity : AppCompatActivity() {
 
         // osmdroid needs a user agent and a writable cache before the MapView is created
         Configuration.getInstance().apply {
-            userAgentValue = USER_AGENT
+            userAgentValue = Geocoder.USER_AGENT
             val base = File(cacheDir, "osmdroid").apply { mkdirs() }
             osmdroidBasePath = base
             osmdroidTileCache = File(base, "tiles").apply { mkdirs() }
@@ -153,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(b.root)
         store = Store(this)
         prefs = Prefs(this)
+        icons = MarkerIcons(resources)
 
         setupMap()
         setupControls()
@@ -164,6 +145,7 @@ class MainActivity : AppCompatActivity() {
     // ---------- map ----------
 
     private fun setupMap() {
+        layers = MapLayers(b.map, this)
         applyMapType(prefs.mapType)
         b.map.setMultiTouchControls(true)
         b.map.zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
@@ -193,13 +175,13 @@ class MainActivity : AppCompatActivity() {
             isEnabled = false
         }
         myLocationMarker = Marker(b.map).apply {
-            icon = dot(Color.rgb(25, 118, 210), 18)
+            icon = icons.dot(Color.rgb(25, 118, 210), 18)
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             title = "My GPS location"
             isEnabled = false
         }
         walkerMarker = Marker(b.map).apply {
-            icon = walkerArrow(WALK_COLOR, 26)
+            icon = icons.walkerArrow(WALK_COLOR, 26)
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             isFlat = true
             isEnabled = false
@@ -223,49 +205,10 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- map type ----------
 
-    private val labelOverlays = mutableListOf<TilesOverlay>() // hybrid only
-
-    private fun esriSource(name: String, service: String) =
-        object : OnlineTileSourceBase(
-            name,
-            0,
-            19,
-            256,
-            "",
-            arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/$service/MapServer/tile/"),
-            "Tiles © Esri"
-        ) {
-            override fun getTileURLString(index: Long): String =
-                baseUrl + MapTileIndex.getZoom(index) + "/" + MapTileIndex.getY(index) + "/" + MapTileIndex.getX(index)
-        }
-
-    private val satelliteSource by lazy { esriSource("EsriWorldImagery", "World_Imagery") }
-    private val labelSource by lazy { esriSource("EsriPlaces", "Reference/World_Boundaries_and_Places") }
-    private val roadSource by lazy { esriSource("EsriTransport", "Reference/World_Transportation") }
-
-    /** OpenStreetMap or Esri imagery, with Esri road and place labels on top for hybrid. */
     private fun applyMapType(type: MapType) {
         prefs.mapType = type
-        b.map.setTileSource(if (type.satellite) satelliteSource else TileSourceFactory.MAPNIK)
-        labelOverlays.forEach {
-            b.map.overlays.remove(it)
-            it.onDetach(b.map)
-        }
-        labelOverlays.clear()
-        if (type.labels) {
-            // roads under place names, right above the base tiles and below everything drawn
-            labelOverlays += labelTiles(roadSource)
-            labelOverlays += labelTiles(labelSource)
-            b.map.overlays.addAll(0, labelOverlays)
-        }
-        b.map.invalidate()
+        layers.apply(type)
     }
-
-    private fun labelTiles(src: OnlineTileSourceBase) =
-        TilesOverlay(MapTileProviderBasic(applicationContext, src), applicationContext).apply {
-            loadingBackgroundColor = Color.TRANSPARENT
-            loadingLineColor = Color.TRANSPARENT
-        }
 
     private fun showMapTypes() {
         val types = MapType.entries
@@ -310,60 +253,6 @@ class MainActivity : AppCompatActivity() {
         myLocationMarker.isEnabled = true
         if (b.map.zoomLevelDouble < 17.0) b.map.controller.setZoom(18.0)
         b.map.controller.animateTo(p)
-    }
-
-    private fun dot(color: Int, sizeDp: Int) = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(color)
-        setStroke(dp(2), Color.WHITE)
-        setSize(dp(sizeDp), dp(sizeDp))
-    }
-
-    private val numberedDots = HashMap<Pair<Int, Int>, BitmapDrawable>()
-
-    /** Waypoint dot with its 1-based number inside, cached since long text routes have hundreds. */
-    private fun numberedDot(n: Int, color: Int): BitmapDrawable = numberedDots.getOrPut(n to color) {
-        val label = n.toString()
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = Color.WHITE
-            textSize = dp(10).toFloat()
-            typeface = Typeface.DEFAULT_BOLD
-            textAlign = Paint.Align.CENTER
-        }
-        val size = max(dp(18), (text.measureText(label) + dp(8)).roundToInt())
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val r = size / 2f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.color = Color.WHITE
-        c.drawCircle(r, r, r, paint)
-        paint.color = color
-        c.drawCircle(r, r, r - dp(2), paint)
-        c.drawText(label, r, r - (text.ascent() + text.descent()) / 2, text)
-        BitmapDrawable(resources, bmp)
-    }
-
-    /** Red dot with a white arrowhead pointing up (north); rotated to the walking heading. */
-    private fun walkerArrow(color: Int, sizeDp: Int): BitmapDrawable {
-        val size = dp(sizeDp)
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val r = size / 2f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.color = Color.WHITE
-        c.drawCircle(r, r, r, paint)
-        paint.color = color
-        c.drawCircle(r, r, r - dp(2), paint)
-        paint.color = Color.WHITE
-        val arrow = Path().apply {
-            moveTo(r, size * 0.18f)
-            lineTo(size * 0.74f, size * 0.74f)
-            lineTo(r, size * 0.6f)
-            lineTo(size * 0.26f, size * 0.74f)
-            close()
-        }
-        c.drawPath(arrow, paint)
-        return BitmapDrawable(resources, bmp)
     }
 
     private fun initialPoint(): GeoPoint =
@@ -456,7 +345,7 @@ class MainActivity : AppCompatActivity() {
             waypoints.forEachIndexed { i, p ->
                 val m = Marker(b.map).apply {
                     position = p
-                    icon = numberedDot(i + 1, if (i == 0) Color.rgb(67, 160, 71) else Color.rgb(251, 140, 0))
+                    icon = icons.numberedDot(i + 1, if (i == 0) Color.rgb(67, 160, 71) else Color.rgb(251, 140, 0))
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 }
                 b.map.overlays.add(insertAt + waypointMarkers.size, m)
@@ -870,7 +759,7 @@ class MainActivity : AppCompatActivity() {
         landmarkMarkers.clear()
         val insertAt = b.map.overlays.indexOf(centerMarker) // above lines, below waypoints and walker
         landmarks.forEach { l ->
-            val (icon, anchorY) = landmarkIcon(l.name, l.category)
+            val (icon, anchorY) = icons.landmarkIcon(l.name, l.category)
             val m = Marker(b.map).apply {
                 position = GeoPoint(l.lat, l.lon)
                 this.icon = icon
@@ -882,50 +771,6 @@ class MainActivity : AppCompatActivity() {
         }
         b.map.invalidate()
         updateHeader()
-    }
-
-    /**
-     * Badge with the name underneath: a purple star, or a favorite's own symbol and color
-     * (drawn larger); returns the icon and the badge center as anchor.
-     */
-    private fun landmarkIcon(name: String, category: FavCategory?): Pair<BitmapDrawable, Float> {
-        val favorite = category != null
-        val badge = category?.color ?: LANDMARK_COLOR
-        val d = resources.displayMetrics.density
-        val r = (if (favorite) 14 else 12) * d
-        val label = if (name.length > 20) name.take(19) + "…" else name
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 13 * d
-            typeface = Typeface.DEFAULT_BOLD
-            textAlign = Paint.Align.CENTER
-        }
-        val halo = 3 * d
-        val w = max(2 * r + 4 * d, text.measureText(label) + 2 * halo)
-        val cy = r + 2 * d
-        val labelTop = 2 * cy + 2 * d
-        val h = labelTop + text.descent() - text.ascent() + halo
-        val bmp = Bitmap.createBitmap(w.toInt() + 1, h.toInt() + 1, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val cx = w / 2
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        fill.color = Color.WHITE
-        c.drawCircle(cx, cy, r + 2 * d, fill)
-        fill.color = badge
-        c.drawCircle(cx, cy, r, fill)
-        val star = Paint(text).apply {
-            color = Color.WHITE
-            textSize = 15 * d
-        }
-        c.drawText(category?.symbol ?: "★", cx, cy - (star.ascent() + star.descent()) / 2, star)
-        val baseline = labelTop - text.ascent()
-        text.style = Paint.Style.STROKE
-        text.strokeWidth = halo
-        text.color = Color.WHITE
-        c.drawText(label, cx, baseline, text)
-        text.style = Paint.Style.FILL
-        text.color = badge
-        c.drawText(label, cx, baseline, text)
-        return BitmapDrawable(resources, bmp) to cy / bmp.height
     }
 
     /** The landmark whose badge or label is under the tap, nearest first. */
@@ -1553,12 +1398,12 @@ class MainActivity : AppCompatActivity() {
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(b.etSearch.windowToken, 0)
 
-        parseLatLon(q)?.let {
+        Geocoder.parseLatLon(q)?.let {
             goTo(it)
             return
         }
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { geocode(q) } }
+            val result = withContext(Dispatchers.IO) { runCatching { Geocoder.geocode(q) } }
             result.onSuccess { hit ->
                 if (hit == null) toast("No result") else goTo(GeoPoint(hit.first, hit.second), q)
             }.onFailure { toast("Search failed") }
@@ -1571,33 +1416,6 @@ class MainActivity : AppCompatActivity() {
             Mode.CIRCLE -> selectCenter(p)
             Mode.LANDMARK -> addLandmark(p, label)
             Mode.ROUTE -> if (placing != null) placePath(p)
-        }
-    }
-
-    private fun parseLatLon(s: String): GeoPoint? {
-        val m = Regex("""^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$""").find(s) ?: return null
-        val lat = m.groupValues[1].toDouble()
-        val lon = m.groupValues[2].toDouble()
-        return if (lat in -90.0..90.0 && lon in -180.0..180.0) GeoPoint(lat, lon) else null
-    }
-
-    private fun geocode(query: String): Pair<Double, Double>? {
-        val url = URL(
-            "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" +
-                URLEncoder.encode(query, "UTF-8")
-        )
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            setRequestProperty("User-Agent", USER_AGENT)
-            connectTimeout = 8000
-            readTimeout = 8000
-        }
-        try {
-            val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
-            if (arr.length() == 0) return null
-            val o = arr.getJSONObject(0)
-            return Pair(o.getString("lat").toDouble(), o.getString("lon").toDouble())
-        } finally {
-            conn.disconnect()
         }
     }
 
