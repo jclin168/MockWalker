@@ -1,6 +1,7 @@
 package com.example.mockwalker
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.util.GeoPoint
@@ -24,9 +25,10 @@ data class SavedRoute(
 )
 
 /** Persists favorite places, landmarks and routes as JSON in SharedPreferences. */
-class Store(context: Context) {
-    private val sp = context.applicationContext
-        .getSharedPreferences("mockwalker_store", Context.MODE_PRIVATE)
+class Store(private val sp: SharedPreferences) {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences("mockwalker_store", Context.MODE_PRIVATE)
+    )
 
     // ----- places -----
 
