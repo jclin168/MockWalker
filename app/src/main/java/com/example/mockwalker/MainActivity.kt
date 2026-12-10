@@ -1488,7 +1488,7 @@ class MainActivity : AppCompatActivity() {
             .setView(list)
             .setNegativeButton("Close", null)
             .create()
-        dlg?.show()
+        dlg.show()
     }
 
     // ---------- search (Nominatim / OpenStreetMap) ----------

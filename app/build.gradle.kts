@@ -31,6 +31,20 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        allWarningsAsErrors = true
+    }
+    lint {
+        warningsAsErrors = true
+        abortOnError = true
+        checkDependencies = false
+        // English-only app, its UI text lives in code and layouts on purpose
+        disable += "HardcodedText"
+        disable += "SetTextI18n"
+        // these fire when a new library or SDK ships, not when the code changes; upgrades are done on purpose
+        disable += "GradleDependency"
+        disable += "NewerVersionAvailable"
+        disable += "OldTargetApi"
+        disable += "AndroidGradlePluginVersion"
     }
     buildFeatures {
         viewBinding = true

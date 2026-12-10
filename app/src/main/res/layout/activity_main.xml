@@ -105,6 +105,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
                     android:text="Tap the map to choose a location"
                     android:textAppearance="?attr/textAppearanceTitleSmall" />
 
@@ -182,6 +183,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:paddingStart="4dp"
+                        android:paddingEnd="4dp"
                         android:text="Radius: 30 m" />
 
                     <com.google.android.material.slider.Slider
@@ -454,6 +456,7 @@
                         android:layout_height="wrap_content"
                         android:minWidth="96dp"
                         android:paddingStart="4dp"
+                        android:paddingEnd="4dp"
                         android:text="15.0 km/h"
                         android:textSize="13sp" />
 
@@ -481,6 +484,7 @@
                         android:checked="false"
                         android:minHeight="40dp"
                         android:paddingStart="4dp"
+                        android:paddingEnd="4dp"
                         android:text="Random ±5"
                         android:textSize="13sp" />
 
@@ -493,6 +497,7 @@
                         android:checked="true"
                         android:minHeight="40dp"
                         android:paddingStart="4dp"
+                        android:paddingEnd="4dp"
                         android:text="Drift ±2 m"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -502,6 +507,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
                     android:textSize="12sp" />
             </LinearLayout>
 

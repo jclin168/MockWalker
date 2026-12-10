@@ -8,9 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.location.Criteria
 import android.location.Location
 import android.location.LocationManager
+import android.location.provider.ProviderProperties
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -25,6 +25,7 @@ import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.osmdroid.util.GeoPoint
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.min
 
@@ -135,7 +136,12 @@ class MockLocationService : Service() {
                 try {
                     ServiceCompat.startForeground(
                         this, NOTIF_ID, buildNotification(),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                        // the type only exists from Android 10, earlier versions take none
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                        } else {
+                            0
+                        }
                     )
                 } catch (e: Exception) {
                     MockState.error.value = "Cannot start foreground service: ${e.message}"
@@ -222,6 +228,27 @@ class MockLocationService : Service() {
         handler.post(ticker)
     }
 
+    /** A low-power, fine-accuracy test provider that reports altitude, speed and bearing. */
+    private fun addTestProvider(p: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val props = ProviderProperties.Builder()
+                .setHasAltitudeSupport(true)
+                .setHasSpeedSupport(true)
+                .setHasBearingSupport(true)
+                .setPowerUsage(ProviderProperties.POWER_USAGE_LOW)
+                .setAccuracy(ProviderProperties.ACCURACY_FINE)
+                .build()
+            lm.addTestProvider(p, props)
+        } else {
+            // before Android 12 this overload takes the Criteria constants, lint checks it against API 31's
+            @Suppress("WrongConstant", "DEPRECATION")
+            lm.addTestProvider(
+                p, false, false, false, false, true, true, true,
+                android.location.Criteria.POWER_LOW, android.location.Criteria.ACCURACY_FINE
+            )
+        }
+    }
+
     private fun setupProviders(): Boolean {
         activeProviders.clear()
         val providers = mutableListOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
@@ -233,10 +260,7 @@ class MockLocationService : Service() {
                     lm.removeTestProvider(p)
                 } catch (_: Exception) {
                 }
-                lm.addTestProvider(
-                    p, false, false, false, false, true, true, true,
-                    Criteria.POWER_LOW, Criteria.ACCURACY_FINE
-                )
+                addTestProvider(p)
                 lm.setTestProviderEnabled(p, true)
                 activeProviders.add(p)
             } catch (e: SecurityException) {
@@ -377,14 +401,14 @@ class MockLocationService : Service() {
             this, 1, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val speed = String.format("%.1f km/h", speedKph) + if (speedRandom) " ±5" else ""
+        val speed = String.format(Locale.US, "%.1f km/h", speedKph) + if (speedRandom) " ±5" else ""
         val drift = if (gpsDrift && routeMode && areaWalker == null) ", GPS drift" else ""
         val text = if (routeMode && areaWalker != null) {
             "$speed, random walk in area"
         } else if (routeMode) {
-            String.format("%s, route %.0f m%s", speed, route?.totalM ?: 0.0, drift)
+            String.format(Locale.US, "%s, route %.0f m%s", speed, route?.totalM ?: 0.0, drift)
         } else {
-            String.format("%s, radius %.0f m", speed, radiusM)
+            String.format(Locale.US, "%s, radius %.0f m", speed, radiusM)
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
