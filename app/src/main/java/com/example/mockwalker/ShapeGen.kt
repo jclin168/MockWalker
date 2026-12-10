@@ -1,11 +1,11 @@
 package com.example.mockwalker
 
-import org.osmdroid.util.GeoPoint
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
+import org.osmdroid.util.GeoPoint
 
 /**
  * Generates route waypoints for preset shapes and text, centered on a point.
@@ -27,10 +27,12 @@ object ShapeGen {
         val rot = Math.toRadians(rotationDeg)
         // about 3 m between points, at least 24 per turn so small spirals stay round
         val steps = max(ceil(turns * 24).toInt(), ceil(PI * radiusM * turns / 3.0).toInt())
-        return Result(List(steps + 1) { i ->
-            val a = maxAngle * i / steps
-            project(center, a + rot, radiusM * a / maxAngle)
-        })
+        return Result(
+            List(steps + 1) { i ->
+                val a = maxAngle * i / steps
+                project(center, a + rot, radiusM * a / maxAngle)
+            }
+        )
     }
 
     /**
@@ -42,7 +44,11 @@ object ShapeGen {
      * Returns null if no supported character (A-Z, 0-9) is present.
      */
     fun text(
-        center: GeoPoint, text: String, letterHeightM: Double, rotationDeg: Double = 0.0, pitchM: Double? = null,
+        center: GeoPoint,
+        text: String,
+        letterHeightM: Double,
+        rotationDeg: Double = 0.0,
+        pitchM: Double? = null
     ): Result? {
         val unit = letterHeightM / GLYPH_HEIGHT
         // pitch = start of one letter to the start of the next; a space advances one pitch too
@@ -123,7 +129,7 @@ object ShapeGen {
         '6' to g(2, 4, 0, 4, 0, 0, 2, 0, 2, 2, 0, 2),
         '7' to g(0, 4, 2, 4, 1, 0),
         '8' to g(0, 0, 0, 4, 2, 4, 2, 0, 0, 0, 0, 2, 2, 2),
-        '9' to g(2, 0, 2, 4, 0, 4, 0, 2, 2, 2),
+        '9' to g(2, 0, 2, 4, 0, 4, 0, 2, 2, 2)
     )
 
     private fun g(vararg v: Number): List<Pair<Double, Double>> =

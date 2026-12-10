@@ -47,24 +47,6 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.osmdroid.config.Configuration
-import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.tileprovider.MapTileProviderBasic
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.util.MapTileIndex
-import org.osmdroid.util.BoundingBox
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.CustomZoomButtonsController
-import org.osmdroid.views.overlay.MapEventsOverlay
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polygon
-import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.TilesOverlay
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -75,6 +57,24 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.tileprovider.MapTileProviderBasic
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.MapTileIndex
+import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.overlay.MapEventsOverlay
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polygon
+import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.TilesOverlay
 
 // OSM tile and Nominatim policies require a distinct, stable User-Agent naming the app;
 // the package name (com.example.*) or a library default gets blocked
@@ -117,7 +117,10 @@ class MainActivity : AppCompatActivity() {
 
     /** A path lifted off the editor, kept until it is pasted again. */
     private data class ClippedPath(
-        val points: List<GeoPoint>, val breaks: Set<Int>, val endMode: EndMode, val name: String?
+        val points: List<GeoPoint>,
+        val breaks: Set<Int>,
+        val endMode: EndMode,
+        val name: String?
     )
 
     private var clipboard: ClippedPath? = null
@@ -224,7 +227,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun esriSource(name: String, service: String) =
         object : OnlineTileSourceBase(
-            name, 0, 19, 256, "",
+            name,
+            0,
+            19,
+            256,
+            "",
             arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/$service/MapServer/tile/"),
             "Tiles © Esri"
         ) {
@@ -288,8 +295,11 @@ class MainActivity : AppCompatActivity() {
         toast("Locating…")
         fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
             .addOnSuccessListener { loc ->
-                if (loc != null) showMyLocation(GeoPoint(loc.latitude, loc.longitude))
-                else lastKnownLocation()?.let { showMyLocation(it) } ?: toast("No GPS fix yet, try again outdoors")
+                if (loc != null) {
+                    showMyLocation(GeoPoint(loc.latitude, loc.longitude))
+                } else {
+                    lastKnownLocation()?.let { showMyLocation(it) } ?: toast("No GPS fix yet, try again outdoors")
+                }
             }
             .addOnFailureListener {
                 lastKnownLocation()?.let { showMyLocation(it) } ?: toast("Location unavailable: ${it.message}")
@@ -478,13 +488,15 @@ class MainActivity : AppCompatActivity() {
         b.endGroup.check(R.id.btnEndOnce)
 
         b.modeGroup.addOnButtonCheckedListener { _, id, checked ->
-            if (checked) setMode(
-                when (id) {
-                    R.id.btnModeRoute -> Mode.ROUTE
-                    R.id.btnModeLandmark -> Mode.LANDMARK
-                    else -> Mode.CIRCLE
-                }
-            )
+            if (checked) {
+                setMode(
+                    when (id) {
+                        R.id.btnModeRoute -> Mode.ROUTE
+                        R.id.btnModeLandmark -> Mode.LANDMARK
+                        else -> Mode.CIRCLE
+                    }
+                )
+            }
         }
         b.endGroup.addOnButtonCheckedListener { _, _, checked ->
             if (checked) {
@@ -510,7 +522,9 @@ class MainActivity : AppCompatActivity() {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 doSearch()
                 true
-            } else false
+            } else {
+                false
+            }
         }
         b.btnCollapse.setOnClickListener {
             val open = b.panelBody.visibility == View.VISIBLE
@@ -606,9 +620,13 @@ class MainActivity : AppCompatActivity() {
         val v = speedKph()
         val walking = when (val w = activeWalk) {
             is ActiveWalk.Route ->
-                if (w.path.endMode == EndMode.RANDOM) "Random walk inside the red area"
-                else if (MockState.arrived.value) "Arrived at route end. Location is held until you stop."
-                else String.format(Locale.US, "Walking the red route, %.0f m", w.path.totalM)
+                if (w.path.endMode == EndMode.RANDOM) {
+                    "Random walk inside the red area"
+                } else if (MockState.arrived.value) {
+                    "Arrived at route end. Location is held until you stop."
+                } else {
+                    String.format(Locale.US, "Walking the red route, %.0f m", w.path.totalM)
+                }
             is ActiveWalk.Circle -> String.format(Locale.US, "Walking the red circle, radius %.0f m", w.radiusM)
             null -> null
         }
@@ -623,14 +641,21 @@ class MainActivity : AppCompatActivity() {
                 } else if (placing == Placing.PASTE) {
                     "Tap the map or search a place to paste the route centered there"
                 } else if (endMode() == EndMode.RANDOM) {
-                    if (waypoints.size < 3) "Tap the map to outline an area with at least 3 waypoints"
-                    else String.format(
-                        Locale.US, "Area %.0f m², random walk, new direction about every 5 s",
-                        AreaWalker.areaM2(waypoints)
-                    )
+                    if (waypoints.size < 3) {
+                        "Tap the map to outline an area with at least 3 waypoints"
+                    } else {
+                        String.format(
+                            Locale.US,
+                            "Area %.0f m², random walk, new direction about every 5 s",
+                            AreaWalker.areaM2(waypoints)
+                        )
+                    }
                 } else if (waypoints.size < 2) {
-                    if (activeWalk != null) "Tap the map to draw another route"
-                    else "Tap the map to add at least 2 waypoints"
+                    if (activeWalk != null) {
+                        "Tap the map to draw another route"
+                    } else {
+                        "Tap the map to add at least 2 waypoints"
+                    }
                 } else {
                     val len = currentPath().totalM
                     String.format(Locale.US, "Length %.0f m, one pass %s", len, mmss(len / (v / 3.6)))
@@ -888,7 +913,10 @@ class MainActivity : AppCompatActivity() {
         c.drawCircle(cx, cy, r + 2 * d, fill)
         fill.color = badge
         c.drawCircle(cx, cy, r, fill)
-        val star = Paint(text).apply { color = Color.WHITE; textSize = 15 * d }
+        val star = Paint(text).apply {
+            color = Color.WHITE
+            textSize = 15 * d
+        }
         c.drawText(category?.symbol ?: "★", cx, cy - (star.ascent() + star.descent()) / 2, star)
         val baseline = labelTop - text.ascent()
         text.style = Paint.Style.STROKE
@@ -953,10 +981,12 @@ class MainActivity : AppCompatActivity() {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         when (mode) {
             Mode.CIRCLE -> actions.add("Set as center" to { selectCenter(gp) })
-            Mode.ROUTE -> actions.add("Add waypoint" to {
-                waypoints.add(gp)
-                refreshAll()
-            })
+            Mode.ROUTE -> actions.add(
+                "Add waypoint" to {
+                    waypoints.add(gp)
+                    refreshAll()
+                }
+            )
             Mode.LANDMARK -> {}
         }
         actions.add((if (l.favorite) "Change favorite category" else "Add to favorites") to { pickCategory(l) })
@@ -1025,7 +1055,10 @@ class MainActivity : AppCompatActivity() {
             orientation = RadioGroup.HORIZONTAL
             setPadding(dp(20), 0, dp(20), 0)
             val ids = choices.map { (label, _) ->
-                RadioButton(context).apply { id = View.generateViewId(); text = label }.also { addView(it) }.id
+                RadioButton(context).apply {
+                    id = View.generateViewId()
+                    text = label
+                }.also { addView(it) }.id
             }
             check(ids[0])
             setOnCheckedChangeListener { _, id ->
@@ -1078,8 +1111,11 @@ class MainActivity : AppCompatActivity() {
         shown.addAll(landmarks.filter(filter).sortedBy { it.category?.ordinal ?: Int.MAX_VALUE })
         selected.retainAll(shown.map { it.name }.toSet())
         adapter.notifyDataSetChanged()
-        empty.text = if (landmarks.isNotEmpty()) "No favorites yet. Tap ☆ on a landmark to pick a category."
-        else "No landmarks yet. Tap the map in Landmark mode to add one."
+        empty.text = if (landmarks.isNotEmpty()) {
+            "No favorites yet. Tap ☆ on a landmark to pick a category."
+        } else {
+            "No landmarks yet. Tap the map in Landmark mode to add one."
+        }
         empty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
     }
 
@@ -1146,8 +1182,10 @@ class MainActivity : AppCompatActivity() {
         if (points.isEmpty()) return
         val pad = 0.0005
         val box = BoundingBox(
-            points.maxOf { it.latitude } + pad, points.maxOf { it.longitude } + pad,
-            points.minOf { it.latitude } - pad, points.minOf { it.longitude } - pad
+            points.maxOf { it.latitude } + pad,
+            points.maxOf { it.longitude } + pad,
+            points.minOf { it.latitude } - pad,
+            points.minOf { it.longitude } - pad
         )
         b.map.post { b.map.zoomToBoundingBox(box, true, dp(48)) }
     }
@@ -1155,7 +1193,11 @@ class MainActivity : AppCompatActivity() {
     // ---------- generated shapes and text ----------
 
     private enum class Shape(val label: String) {
-        SPIRAL("Spiral"), TRIANGLE("Triangle"), PENTAGON("Pentagon"), HEXAGON("Hexagon"), TEXT("Text")
+        SPIRAL("Spiral"),
+        TRIANGLE("Triangle"),
+        PENTAGON("Pentagon"),
+        HEXAGON("Hexagon"),
+        TEXT("Text")
     }
 
     /** Replaces the waypoints with a shape centered on the middle of the map; Save stores it as a route. */
@@ -1163,7 +1205,13 @@ class MainActivity : AppCompatActivity() {
         val shapes = Shape.values()
         val group = RadioGroup(this)
         shapes.forEachIndexed { i, s ->
-            group.addView(RadioButton(this).apply { id = View.generateViewId(); text = s.label; tag = i })
+            group.addView(
+                RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = s.label
+                    tag = i
+                }
+            )
         }
         val sizeLabel = TextView(this).apply { setPadding(0, dp(12), 0, 0) }
         val etSize = EditText(this).apply {
@@ -1180,12 +1228,15 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setSingleLine()
         }
+
         // the blank-field hint follows the letter height, so it always shows the real default
         fun updatePitchHint() {
             val h = etSize.text.toString().toDoubleOrNull()
             etPitch.hint = if (h != null && h > 0) {
                 String.format(Locale.US, "Blank = %.0f m (default)", ShapeGen.defaultPitchM(h))
-            } else "Blank = default"
+            } else {
+                "Blank = default"
+            }
         }
         etSize.doAfterTextChanged { updatePitchHint() }
         val etRotation = EditText(this).apply {
@@ -1226,10 +1277,12 @@ class MainActivity : AppCompatActivity() {
             addView(group)
             addView(sizeLabel)
             addView(etSize)
-            addView(TextView(context).apply {
-                text = "Rotation (degrees, clockwise)"
-                setPadding(0, dp(12), 0, 0)
-            })
+            addView(
+                TextView(context).apply {
+                    text = "Rotation (degrees, clockwise)"
+                    setPadding(0, dp(12), 0, 0)
+                }
+            )
             addView(etRotation)
             addView(etText)
             pitchLabel.text = "Letter pitch (m), start of one letter to the next"
@@ -1262,7 +1315,9 @@ class MainActivity : AppCompatActivity() {
                         return@setPositiveButton
                     }
                     p
-                } else null
+                } else {
+                    null
+                }
                 applyShape(shape, size, rotation, etText.text.toString().trim(), pitch)
             }
             .setNegativeButton("Cancel", null)

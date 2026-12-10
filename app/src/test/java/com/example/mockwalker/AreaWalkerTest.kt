@@ -1,17 +1,22 @@
 package com.example.mockwalker
 
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.osmdroid.util.GeoPoint
-import kotlin.random.Random
 
 class AreaWalkerTest {
     private val center = GeoPoint(37.37, -121.93)
 
     // 100 m square, corners clockwise from north-west
     private val square: List<GeoPoint> = listOf(315.0, 45.0, 135.0, 225.0).map {
-        val (lat, lon) = GeoMath.destination(center.latitude, center.longitude, Math.toRadians(it), 50.0 * Math.sqrt(2.0))
+        val (lat, lon) = GeoMath.destination(
+            center.latitude,
+            center.longitude,
+            Math.toRadians(it),
+            50.0 * Math.sqrt(2.0)
+        )
         GeoPoint(lat, lon)
     }
 
@@ -48,7 +53,9 @@ class AreaWalkerTest {
         val runs = mutableListOf<Int>()
         var len = 1
         for (i in 1 until headings.size) {
-            if (headings[i] == headings[i - 1]) len++ else {
+            if (headings[i] == headings[i - 1]) {
+                len++
+            } else {
                 runs.add(len)
                 len = 1
             }

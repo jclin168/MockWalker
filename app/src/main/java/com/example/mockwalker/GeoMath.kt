@@ -1,6 +1,5 @@
 package com.example.mockwalker
 
-import org.osmdroid.util.GeoPoint
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -9,6 +8,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import org.osmdroid.util.GeoPoint
 
 object GeoMath {
     private const val EARTH_RADIUS_M = 6371008.8

@@ -1,11 +1,11 @@
 package com.example.mockwalker
 
+import kotlin.math.abs
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.osmdroid.util.GeoPoint
-import kotlin.math.abs
-import kotlin.random.Random
 
 class MotionTest {
 
@@ -27,14 +27,24 @@ class MotionTest {
 
     @Test
     fun gpsDriftHoldsAboutFiveSecondsWithinTwoMeters() {
-        val d = RandomDrift(maxOffset = 2.0, ratePerSec = 0.0, minHoldSec = 4.0, maxHoldSec = 6.0, jump = true, random = Random(5))
+        val d =
+            RandomDrift(
+                maxOffset = 2.0,
+                ratePerSec = 0.0,
+                minHoldSec = 4.0,
+                maxHoldSec = 6.0,
+                jump = true,
+                random = Random(5)
+            )
         val v = List(3600) { d.step(1.0) }
         assertTrue(v.all { abs(it) < 2.0 })
         // lengths of the runs where the offset stays the same, ignoring the cut-off last run
         val runs = mutableListOf<Int>()
         var len = 1
         for (i in 1 until v.size) {
-            if (v[i] == v[i - 1]) len++ else {
+            if (v[i] == v[i - 1]) {
+                len++
+            } else {
                 runs.add(len)
                 len = 1
             }

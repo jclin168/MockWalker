@@ -14,6 +14,7 @@ class Prefs(private val sp: SharedPreferences) {
 
     var speedKph by FloatPref("speed_kph", 15f)
     var radiusM by FloatPref("radius_m", 30f)
+
     // new key: random speed now defaults to off, and the old key held the earlier default (on)
     var speedRandom by BoolPref("speed_random_v2", false)
     var gpsDrift by BoolPref("gps_drift", true)

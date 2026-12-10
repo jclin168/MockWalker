@@ -73,14 +73,17 @@ class PrefsTest {
         override fun getAll(): MutableMap<String, *> = map
         override fun getString(key: String, def: String?) = map[key] as String? ?: def
         override fun getStringSet(key: String, def: MutableSet<String>?) =
-            @Suppress("UNCHECKED_CAST") (map[key] as MutableSet<String>? ?: def)
+            @Suppress("UNCHECKED_CAST")
+            (map[key] as MutableSet<String>? ?: def)
         override fun getInt(key: String, def: Int) = map[key] as Int? ?: def
         override fun getLong(key: String, def: Long) = map[key] as Long? ?: def
         override fun getFloat(key: String, def: Float) = map[key] as Float? ?: def
         override fun getBoolean(key: String, def: Boolean) = map[key] as Boolean? ?: def
         override fun contains(key: String) = key in map
         override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-        override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(
+            l: SharedPreferences.OnSharedPreferenceChangeListener?
+        ) {}
 
         override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
             val pending = mutableMapOf<String, Any?>()
