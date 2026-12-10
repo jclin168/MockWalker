@@ -18,9 +18,10 @@ class Prefs(private val sp: SharedPreferences) {
     // new key: random speed now defaults to off, and the old key held the earlier default (on)
     var speedRandom by BoolPref("speed_random_v2", false)
     var gpsDrift by BoolPref("gps_drift", true)
-    var mapType by StringPref("map_type", "MAP") // MAP, SATELLITE or HYBRID
+    var mapType by EnumPref("map_type", MapType.MAP)
 
     // ----- shapes & text dialog -----
+    // kept as the raw text of each field: blank and half-typed input must come back as typed
 
     var shape by StringPref("shape", "")
     var shapeRadiusM by StringPref("shape_radius_m", "50")
@@ -46,6 +47,14 @@ class Prefs(private val sp: SharedPreferences) {
     private inner class BoolPref(val key: String, val def: Boolean) {
         operator fun getValue(thisRef: Any?, p: Any?): Boolean = sp.getBoolean(key, def)
         operator fun setValue(thisRef: Any?, p: Any?, v: Boolean) = sp.edit { putBoolean(key, v) }
+    }
+
+    /** Stored by name; an unknown or missing name reads as the default. */
+    private inner class EnumPref<E : Enum<E>>(val key: String, val def: E) {
+        operator fun getValue(thisRef: Any?, p: Any?): E =
+            def.declaringJavaClass.enumConstants?.firstOrNull { it.name == sp.getString(key, null) } ?: def
+
+        operator fun setValue(thisRef: Any?, p: Any?, v: E) = sp.edit { putString(key, v.name) }
     }
 
     private inner class StringPref(val key: String, val def: String) {

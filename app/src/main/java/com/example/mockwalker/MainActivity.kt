@@ -243,16 +243,16 @@ class MainActivity : AppCompatActivity() {
     private val labelSource by lazy { esriSource("EsriPlaces", "Reference/World_Boundaries_and_Places") }
     private val roadSource by lazy { esriSource("EsriTransport", "Reference/World_Transportation") }
 
-    /** MAP is OpenStreetMap, SATELLITE is Esri imagery, HYBRID adds road and place labels on top. */
-    private fun applyMapType(type: String) {
+    /** OpenStreetMap or Esri imagery, with Esri road and place labels on top for hybrid. */
+    private fun applyMapType(type: MapType) {
         prefs.mapType = type
-        b.map.setTileSource(if (type == "MAP") TileSourceFactory.MAPNIK else satelliteSource)
+        b.map.setTileSource(if (type.satellite) satelliteSource else TileSourceFactory.MAPNIK)
         labelOverlays.forEach {
             b.map.overlays.remove(it)
             it.onDetach(b.map)
         }
         labelOverlays.clear()
-        if (type == "HYBRID") {
+        if (type.labels) {
             // roads under place names, right above the base tiles and below everything drawn
             labelOverlays += labelTiles(roadSource)
             labelOverlays += labelTiles(labelSource)
@@ -268,12 +268,11 @@ class MainActivity : AppCompatActivity() {
         }
 
     private fun showMapTypes() {
-        val types = listOf("MAP" to "Map", "SATELLITE" to "Satellite", "HYBRID" to "Hybrid")
-        val current = types.indexOfFirst { it.first == prefs.mapType }.coerceAtLeast(0)
+        val types = MapType.entries
         MaterialAlertDialogBuilder(this)
             .setTitle("Map type")
-            .setSingleChoiceItems(types.map { it.second }.toTypedArray(), current) { d, i ->
-                applyMapType(types[i].first)
+            .setSingleChoiceItems(types.map { it.label }.toTypedArray(), types.indexOf(prefs.mapType)) { d, i ->
+                applyMapType(types[i])
                 d.dismiss()
             }
             .show()

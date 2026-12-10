@@ -19,6 +19,19 @@ class PrefsTest {
         assertEquals("0", p.rotationDeg)
         assertEquals("", p.text)
         assertEquals("", p.pitchM)
+        assertEquals(MapType.MAP, p.mapType)
+    }
+
+    @Test
+    fun mapTypeSurvivesAndReadsValuesWrittenAsStrings() {
+        val sp = MemoryPrefs()
+        Prefs(sp).mapType = MapType.HYBRID
+        assertEquals(MapType.HYBRID, Prefs(sp).mapType)
+        // the previous release stored the same names as plain strings
+        sp.edit().putString("map_type", "SATELLITE").apply()
+        assertEquals(MapType.SATELLITE, Prefs(sp).mapType)
+        sp.edit().putString("map_type", "TERRAIN").apply()
+        assertEquals(MapType.MAP, Prefs(sp).mapType)
     }
 
     @Test
