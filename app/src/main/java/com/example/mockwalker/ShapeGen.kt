@@ -25,14 +25,32 @@ object ShapeGen {
     fun spiral(center: GeoPoint, radiusM: Double, rotationDeg: Double = 0.0, turns: Double = 3.0): Result {
         val maxAngle = 2 * PI * turns
         val rot = Math.toRadians(rotationDeg)
-        // about 3 m between points, at least 24 per turn so small spirals stay round
+        // about 3 m between points, at least 24 per turn so small spirals stay round;
+        // the tight inner turns would crowd points together, so those are thinned to MIN_SPACING_M
         val steps = max(ceil(turns * 24).toInt(), ceil(PI * radiusM * turns / 3.0).toInt())
-        return Result(
-            List(steps + 1) { i ->
-                val a = maxAngle * i / steps
-                project(center, a + rot, radiusM * a / maxAngle)
-            }
-        )
+        val dense = List(steps + 1) { i ->
+            val a = maxAngle * i / steps
+            project(center, a + rot, radiusM * a / maxAngle)
+        }
+        return Result(thin(dense, MIN_SPACING_M))
+    }
+
+    /** Closest two consecutive points of a generated curve may be. */
+    const val MIN_SPACING_M = 1.0
+
+    /**
+     * Drops points closer than [minM] to the previous kept one. The first and last points stay
+     * (the last replaces the point before it if those two would be too close).
+     */
+    fun thin(points: List<GeoPoint>, minM: Double): List<GeoPoint> {
+        if (points.size <= 2) return points
+        fun d(a: GeoPoint, b: GeoPoint) = GeoMath.distance(a.latitude, a.longitude, b.latitude, b.longitude)
+        val out = mutableListOf(points.first())
+        for (p in points.subList(1, points.size - 1)) if (d(out.last(), p) >= minM) out.add(p)
+        val last = points.last()
+        if (out.size > 1 && d(out.last(), last) < minM) out.removeAt(out.size - 1)
+        out.add(last)
+        return out
     }
 
     /**
