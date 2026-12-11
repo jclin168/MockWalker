@@ -863,16 +863,29 @@ class MainActivity : AppCompatActivity() {
     /** Replaces the waypoints with a shape centered on the middle of the map; Save stores it as a route. */
     private fun applyShape(shape: Shape, sizeM: Double, rotationDeg: Double, text: String, pitchM: Double? = null) {
         val c = b.map.mapCenter.let { GeoPoint(it.latitude, it.longitude) }
-        val result = shape.generate(c, sizeM, rotationDeg, text, pitchM)
+        val result = shape.generate(c, sizeM, rotationDeg, text, pitchM, pointsInView())
         val pts = result?.points
         if (pts == null || pts.size < 2) {
-            toast("Enter text using letters A-Z or digits 0-9")
+            toast(
+                if (shape == Shape.CIRCLE_TOUR) {
+                    "No landmarks or waypoints in view. Add some, or pan and zoom so they show"
+                } else {
+                    "Enter text using letters A-Z or digits 0-9"
+                }
+            )
             return
         }
         checkEndMode(shape.endMode)
         draft.replace(pts, result.breaks, shape.routeName(text))
         refreshAll()
         zoomToPoints(pts)
+    }
+
+    /** Landmarks and waypoints inside the visible part of the map, the circle tour's centers. */
+    private fun pointsInView(): List<GeoPoint> {
+        val box = b.map.boundingBox
+        val all = landmarks.map { GeoPoint(it.lat, it.lon) } + draft.points
+        return all.filter { box.contains(it) }
     }
 
     // ---------- move, cut / paste, rotate ----------
