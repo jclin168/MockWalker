@@ -22,7 +22,7 @@ enum class Shape(val label: String) {
     HEXAGON("Hexagon"),
     TEXT("Text"),
 
-    /** 30 m and 15 m circles around every landmark and waypoint in view, joined into the shortest loop. */
+    /** 30 m and 15 m circles around every landmark in view, joined into the shortest loop. */
     CIRCLE_TOUR("Circle tour");
 
     /** Polygons and the circle tour close on themselves; spiral and text read best walked once. */
@@ -86,7 +86,7 @@ class ShapesDialog(
             setPadding(0, dp(12), 0, 0)
         }
         val tourNote = TextView(activity).apply {
-            text = "Uses every landmark and waypoint visible on the map. Each gets a 30 m and a 15 m " +
+            text = "Uses every landmark visible on the map (not waypoints). Each gets a 30 m and a 15 m " +
                 "circle; all are joined by the shortest connections into one loop."
             setPadding(0, dp(12), 0, 0)
         }

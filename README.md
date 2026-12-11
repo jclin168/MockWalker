@@ -180,16 +180,16 @@ Every saved route and place is always drawn on the map in teal, in every mode.
 - The dialog remembers the last shape and every field.
 
 **Circle tour** builds one closed, single-stroke loop around several points instead of the map center:
-1. Mark the points first: landmarks (Landmark mode) and/or waypoints (Route mode).
+1. Mark the points first as landmarks (Landmark mode). Waypoints are never used as centers.
 2. Pan and zoom so the points you want are **visible on the map**; points outside the view are left out.
 3. Shapes › **Circle tour** › Create.
 
-Every landmark and waypoint in view becomes the center of a 30 m and a 15 m circle. The points are visited
+Every landmark in view becomes the center of a 30 m and a 15 m circle. The points are visited
 in the order with the shortest total length (the exact best order for up to 8 points, a very good one beyond).
 At each point the walker arrives on the 30 m circle at the spot facing the previous point, walks the whole
 circle round to the spot facing the next point, steps 15 m in, walks the whole 15 m circle, steps back out,
 and heads straight for the next point's 30 m circle. After the last point it walks straight back to the first,
-and the loop repeats. A landmark that is also a waypoint counts once. The waypoints are replaced by the loop.
+and the loop repeats. Landmarks at the same spot count once. The current waypoints are replaced by the loop.
 
 ### Move, cut / paste, rotate
 | Button | How to use it |
