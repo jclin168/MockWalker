@@ -56,6 +56,12 @@ import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
 
 private val WALK_COLOR = Color.rgb(229, 57, 53) // the walker and whatever it is walking
+private val DRAFT_COLOR = Color.rgb(30, 136, 229) // a route or circle being drawn
+private val SAVED_COLOR = Color.argb(170, 0, 137, 123) // saved routes and places, always shown
+private val SELECTED_COLOR = Color.rgb(255, 143, 0) // the saved route or place picked for editing and walking
+
+/** Taps within this distance of a selected route's waypoints add a point; farther ones deselect it. */
+private const val ADD_POINT_RADIUS_M = 30.0
 
 class MainActivity : AppCompatActivity() {
 
@@ -88,6 +94,20 @@ class MainActivity : AppCompatActivity() {
     private var mode = Mode.CIRCLE
     private var center: GeoPoint? = null
     private val draft = RouteDraft()
+
+    /** The saved route or place on the map that is being edited (and walked by Start); edits save to it. */
+    private sealed interface Selection {
+        val name: String
+
+        data class Route(override val name: String) : Selection
+
+        data class Place(override val name: String) : Selection
+    }
+
+    private var selection: Selection? = null
+    private var savedRoutes = listOf<SavedRoute>()
+    private var savedPlaces = listOf<SavedPlace>()
+    private val savedOverlays = mutableListOf<org.osmdroid.views.overlay.Overlay>()
     private val routeLines = mutableListOf<Polyline>() // one per stroke, drawn where `polyline` sits
 
     private var running = false
@@ -186,6 +206,187 @@ class MainActivity : AppCompatActivity() {
             listOf(activeCircle, activeSlot, circle, polyline, centerMarker, myLocationMarker, walkerMarker, events)
         )
         reloadLandmarks()
+        reloadSaved()
+    }
+
+    // ---------- saved routes and places on the map ----------
+
+    /** Draws every saved route and place except the selected one, which the editor shows highlighted. */
+    private fun reloadSaved() {
+        savedRoutes = store.routes()
+        savedPlaces = store.places()
+        savedOverlays.forEach { b.map.overlays.remove(it) }
+        savedOverlays.clear()
+        val sel = selection
+        savedPlaces.filterNot { sel is Selection.Place && sel.name == it.name }.forEach { pl ->
+            savedOverlays += Polygon().apply {
+                fillPaint.color = Color.argb(20, 0, 137, 123)
+                outlinePaint.color = SAVED_COLOR
+                outlinePaint.strokeWidth = 4f
+                points = GeoMath.circlePoints(pl.lat, pl.lon, pl.radiusM.toDouble())
+            }
+        }
+        savedRoutes.filterNot { sel is Selection.Route && sel.name == it.name }.forEach { r ->
+            RoutePath(r.points, r.endMode, r.breaks).strokes.forEach { stroke ->
+                savedOverlays += Polyline().apply {
+                    outlinePaint.color = SAVED_COLOR
+                    outlinePaint.strokeWidth = 6f
+                    setPoints(stroke)
+                }
+            }
+        }
+        // below everything else drawn, above the map tiles and hybrid labels
+        b.map.overlays.addAll(b.map.overlays.indexOf(activeCircle), savedOverlays)
+        b.map.invalidate()
+    }
+
+    /** The saved route or place drawn under [p] (within a finger's width of its line), nearest first. */
+    private fun savedAt(p: GeoPoint): Any? {
+        val proj = b.map.projection
+        val tap = proj.toPixels(p, null)
+        val tol = dp(16).toDouble()
+        fun px(g: GeoPoint) = proj.toPixels(g, null).let { it.x.toDouble() to it.y.toDouble() }
+        fun segDist(a: Pair<Double, Double>, c: Pair<Double, Double>): Double {
+            val dx = c.first - a.first
+            val dy = c.second - a.second
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 ==
+                0.0
+            ) {
+                0.0
+            } else {
+                (((tap.x - a.first) * dx + (tap.y - a.second) * dy) / len2).coerceIn(0.0, 1.0)
+            }
+            return hypot(a.first + t * dx - tap.x, a.second + t * dy - tap.y)
+        }
+        var best: Any? = null
+        var bestD = tol
+        val sel = selection
+        for (r in savedRoutes) {
+            if (sel is Selection.Route && sel.name == r.name) continue
+            val strokes = RoutePath(r.points, r.endMode, r.breaks).strokes.ifEmpty { listOf(r.points) }
+            for (stroke in strokes) {
+                val pts = stroke.map(::px)
+                val d = if (pts.size ==
+                    1
+                ) {
+                    segDist(pts[0], pts[0])
+                } else {
+                    pts.zipWithNext(::segDist).minOrNull() ?: continue
+                }
+                if (d < bestD) {
+                    best = r
+                    bestD = d
+                }
+            }
+        }
+        for (pl in savedPlaces) {
+            if (sel is Selection.Place && sel.name == pl.name) continue
+            val c = px(GeoPoint(pl.lat, pl.lon))
+            val edge = GeoMath.destination(pl.lat, pl.lon, PI / 2, pl.radiusM.toDouble()).let {
+                px(GeoPoint(it.first, it.second))
+            }
+            val rPx = hypot(edge.first - c.first, edge.second - c.second)
+            val fromCenter = hypot(tap.x - c.first, tap.y - c.second)
+            val d = minOf(abs(fromCenter - rPx), fromCenter)
+            if (d < bestD) {
+                best = pl
+                bestD = d
+            }
+        }
+        return best
+    }
+
+    /** Picks a saved route or place: it is highlighted, edits save to it, and Start walks it. */
+    private fun select(item: Any, zoom: Boolean) {
+        deselect()
+        when (item) {
+            is SavedRoute -> {
+                b.modeGroup.check(R.id.btnModeRoute)
+                checkEndMode(item.endMode)
+                draft.replace(item.points, item.breaks, item.name)
+                selection = Selection.Route(item.name)
+                reloadSaved()
+                refreshAll()
+                if (zoom) zoomToPoints(item.points)
+                toast(
+                    "\"${item.name}\" selected. Drag a point to move it, tap it to delete, tap near the route to add one"
+                )
+            }
+            is SavedPlace -> {
+                b.modeGroup.check(R.id.btnModeCircle)
+                val gp = GeoPoint(item.lat, item.lon)
+                selectCenter(gp) // first, so the new radius does not resize a circle being walked
+                b.sliderRadius.value = item.radiusM.toFloat().coerceIn(1f, 1000f)
+                selection = Selection.Place(item.name)
+                reloadSaved()
+                refreshAll()
+                if (zoom) {
+                    b.map.controller.setZoom(18.0)
+                    b.map.controller.animateTo(gp)
+                }
+            }
+        }
+    }
+
+    /** Lets go of the selected route or place; the editor empties, the saved copy stays on the map. */
+    private fun deselect() {
+        when (selection) {
+            is Selection.Route -> draft.clear()
+            is Selection.Place -> center = null
+            null -> return
+        }
+        selection = null
+        reloadSaved()
+        refreshAll()
+    }
+
+    /** Keeps the editor's copy but stops saving edits to the selected route (before replacing the draft). */
+    private fun detachRoute() {
+        if (selection !is Selection.Route) return
+        selection = null
+        reloadSaved()
+    }
+
+    /** Writes the editor's state back to the selected route or place. */
+    private fun saveSelection() {
+        when (val s = selection) {
+            // an emptied route keeps its last points; deleting a route is done from the Routes list
+            is Selection.Route -> if (draft.points.isNotEmpty()) {
+                store.upsertRoute(SavedRoute(s.name, draft.points.toList(), endMode(), draft.breaks.toSet()))
+            }
+            is Selection.Place -> center?.let {
+                store.upsertPlace(SavedPlace(s.name, it.latitude, it.longitude, radiusM().roundToInt()))
+            }
+            null -> return
+        }
+        savedRoutes = store.routes()
+        savedPlaces = store.places()
+    }
+
+    /** The draft waypoint under [p], nearest first. */
+    private fun waypointAt(p: GeoPoint): Int? {
+        val proj = b.map.projection
+        val tap = proj.toPixels(p, null)
+        return draft.points.indices
+            .map { i -> i to proj.toPixels(draft.points[i], null) }
+            .map { (i, pt) -> i to hypot((pt.x - tap.x).toDouble(), (pt.y - tap.y).toDouble()) }
+            .filter { it.second <= dp(20) }
+            .minByOrNull { it.second }
+            ?.first
+    }
+
+    private fun showWaypoint(i: Int) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Waypoint ${i + 1}")
+            .setMessage("Long-press and drag a point to move it.")
+            .setPositiveButton("Delete point") { _, _ ->
+                draft.removeAt(i)
+                saveSelection()
+                refreshAll()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ---------- map type ----------
@@ -270,8 +471,37 @@ class MainActivity : AppCompatActivity() {
             showLandmark(it)
             return
         }
+        if (mode == Mode.ROUTE) {
+            waypointAt(p)?.let {
+                showWaypoint(it)
+                return
+            }
+        }
+        if (selection is Selection.Route) {
+            // near the selected route adds a point to it, anywhere else lets it go
+            val i = draft.insertionIndex(p, endMode(), ADD_POINT_RADIUS_M)
+            if (i == null) {
+                deselect()
+            } else {
+                draft.insertAt(i, p)
+                saveSelection()
+                refreshAll()
+            }
+            return
+        }
+        // a route being drawn keeps taking points even over saved ones
+        val drawing = mode == Mode.ROUTE && draft.points.isNotEmpty()
+        if (!drawing) {
+            savedAt(p)?.let {
+                select(it, zoom = false)
+                return
+            }
+        }
         when (mode) {
-            Mode.CIRCLE -> selectCenter(p)
+            Mode.CIRCLE -> {
+                deselect()
+                selectCenter(p)
+            }
             Mode.ROUTE -> {
                 draft.add(p)
                 refreshAll()
@@ -301,6 +531,9 @@ class MainActivity : AppCompatActivity() {
         centerMarker.isEnabled = show
         circle.isEnabled = show
         if (show && c != null) {
+            val picked = selection is Selection.Place
+            circle.outlinePaint.color = if (picked) SELECTED_COLOR else DRAFT_COLOR
+            circle.outlinePaint.strokeWidth = if (picked) 7f else 4f
             circle.setPoints(GeoMath.circlePoints(c.latitude, c.longitude, radiusM()))
         }
         b.map.invalidate()
@@ -311,30 +544,57 @@ class MainActivity : AppCompatActivity() {
         waypointMarkers.clear()
         routeLines.forEach { b.map.overlays.remove(it) }
         routeLines.clear()
+        if (mode != Mode.ROUTE) b.map.invalidate()
 
         val show = mode == Mode.ROUTE
         polyline.isEnabled = false // only marks the z-order slot for routeLines
         if (show) {
-            val lineAt = b.map.overlays.indexOf(polyline) + 1
-            currentPath().strokes.forEach { stroke ->
-                val line = Polyline().apply {
-                    outlinePaint.color = polyline.outlinePaint.color
-                    outlinePaint.strokeWidth = polyline.outlinePaint.strokeWidth
-                    setPoints(stroke)
-                }
-                b.map.overlays.add(lineAt + routeLines.size, line)
-                routeLines.add(line)
-            }
+            redrawRouteLines()
             val insertAt = b.map.overlays.indexOf(walkerMarker) // keep the walker on top
             draft.points.forEachIndexed { i, p ->
                 val m = Marker(b.map).apply {
                     position = p
                     icon = icons.numberedDot(i + 1, if (i == 0) Color.rgb(67, 160, 71) else Color.rgb(251, 140, 0))
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    setInfoWindow(null)
+                    // long-press and drag moves the point; the line follows while dragging
+                    isDraggable = true
+                    setOnMarkerDragListener(object : Marker.OnMarkerDragListener {
+                        override fun onMarkerDragStart(marker: Marker) {}
+
+                        override fun onMarkerDrag(marker: Marker) {
+                            draft.movePoint(i, marker.position)
+                            redrawRouteLines()
+                        }
+
+                        override fun onMarkerDragEnd(marker: Marker) {
+                            draft.movePoint(i, marker.position)
+                            saveSelection()
+                            refreshAll()
+                        }
+                    })
                 }
                 b.map.overlays.add(insertAt + waypointMarkers.size, m)
                 waypointMarkers.add(m)
             }
+        }
+        b.map.invalidate()
+    }
+
+    /** The draft's lines only, so a point being dragged keeps its marker. */
+    private fun redrawRouteLines() {
+        routeLines.forEach { b.map.overlays.remove(it) }
+        routeLines.clear()
+        val picked = selection is Selection.Route
+        val lineAt = b.map.overlays.indexOf(polyline) + 1
+        currentPath().strokes.forEach { stroke ->
+            val line = Polyline().apply {
+                outlinePaint.color = if (picked) SELECTED_COLOR else DRAFT_COLOR
+                outlinePaint.strokeWidth = if (picked) 11f else 8f
+                setPoints(stroke)
+            }
+            b.map.overlays.add(lineAt + routeLines.size, line)
+            routeLines.add(line)
         }
         b.map.invalidate()
     }
@@ -372,6 +632,7 @@ class MainActivity : AppCompatActivity() {
         }
         b.endGroup.addOnButtonCheckedListener { _, _, checked ->
             if (checked) {
+                saveSelection()
                 redrawRoute()
                 updateStatus()
             }
@@ -409,9 +670,12 @@ class MainActivity : AppCompatActivity() {
         b.btnPlaces.setOnClickListener { showPlaces() }
         b.btnUndo.setOnClickListener {
             draft.undo()
+            saveSelection()
             refreshAll()
         }
         b.btnClear.setOnClickListener {
+            // clears the editor only; a selected route stays saved
+            detachRoute()
             draft.clear()
             refreshAll()
         }
@@ -431,6 +695,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setMode(m: Mode) {
+        if ((selection is Selection.Route && m != Mode.ROUTE) || (selection is Selection.Place && m != Mode.CIRCLE)) {
+            mode = m
+            deselect()
+        }
         mode = m
         draft.cancelPlacing()
         b.circleGroup.visibility = if (m == Mode.CIRCLE) View.VISIBLE else View.GONE
@@ -447,6 +715,7 @@ class MainActivity : AppCompatActivity() {
         prefs.speedRandom = speedRandom()
         prefs.gpsDrift = gpsDrift()
         b.tvRadius.text = String.format(Locale.US, "Radius: %.0f m", r)
+        if (selection is Selection.Place) saveSelection()
         renderSpeed()
         redrawCircle()
         updateStatus()
@@ -477,10 +746,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateHeader() {
         b.tvCenter.text = when (mode) {
-            Mode.CIRCLE -> center?.let {
-                String.format(Locale.US, "Center: %.6f, %.6f", it.latitude, it.longitude)
-            } ?: "Tap the map to choose a location"
-            Mode.ROUTE -> "Route: ${draft.points.size} waypoints"
+            Mode.CIRCLE -> (selection as? Selection.Place)?.let { "Place \"${it.name}\"" }
+                ?: center?.let { String.format(Locale.US, "Center: %.6f, %.6f", it.latitude, it.longitude) }
+                ?: "Tap the map to choose a location"
+            Mode.ROUTE -> (selection as? Selection.Route)?.let { "\"${it.name}\": ${draft.points.size} waypoints" }
+                ?: "Route: ${draft.points.size} waypoints"
             Mode.LANDMARK -> "Landmarks: ${landmarks.size}"
         }
     }
@@ -656,7 +926,9 @@ class MainActivity : AppCompatActivity() {
                 if (handOffDraft) {
                     // the started route now lives in the service, free the editor for the next one
                     handOffDraft = false
+                    selection = null
                     draft.clear()
+                    reloadSaved()
                 }
             }
             null -> {}
@@ -699,9 +971,13 @@ class MainActivity : AppCompatActivity() {
             toast("Choose a location first")
             return
         }
-        promptName("Save place", Naming.next("Place", store.places().map { it.name })) { name ->
+        val suggested = (selection as? Selection.Place)?.name ?: Naming.next("Place", store.places().map { it.name })
+        promptName("Save place", suggested) { name ->
             store.upsertPlace(SavedPlace(name, c.latitude, c.longitude, radiusM().roundToInt()))
             toast("Saved \"$name\"")
+            selection = Selection.Place(name)
+            reloadSaved()
+            refreshAll()
         }
     }
 
@@ -713,21 +989,14 @@ class MainActivity : AppCompatActivity() {
                 LibItem(it.name, String.format(Locale.US, "%.5f, %.5f  radius %d m", it.lat, it.lon, it.radiusM))
             }.toMutableList(),
             "No saved places yet. Choose a location and tap Save place.",
-            onPick = { i -> loadPlace(places[i]) },
+            onPick = { i -> select(places[i], zoom = true) },
             onDelete = { i ->
-                places.removeAt(i)
+                val gone = places.removeAt(i)
                 store.savePlaces(places)
+                if ((selection as? Selection.Place)?.name == gone.name) deselect()
+                reloadSaved()
             }
         )
-    }
-
-    private fun loadPlace(p: SavedPlace) {
-        b.modeGroup.check(R.id.btnModeCircle)
-        val gp = GeoPoint(p.lat, p.lon)
-        selectCenter(gp) // first, so the new radius does not resize a circle being walked
-        b.sliderRadius.value = p.radiusM.toFloat().coerceIn(1f, 1000f)
-        b.map.controller.setZoom(18.0)
-        b.map.controller.animateTo(gp)
     }
 
     // ---------- landmarks ----------
@@ -777,10 +1046,26 @@ class MainActivity : AppCompatActivity() {
         val gp = GeoPoint(l.lat, l.lon)
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         when (mode) {
-            Mode.CIRCLE -> actions.add("Set as center" to { selectCenter(gp) })
+            Mode.CIRCLE -> actions.add(
+                "Set as center" to {
+                    deselect()
+                    selectCenter(gp)
+                }
+            )
             Mode.ROUTE -> actions.add(
                 "Add waypoint" to {
-                    draft.add(gp)
+                    // a selected route takes it where it fits best, however far
+                    val i = if (selection is Selection.Route) {
+                        draft.insertionIndex(
+                            gp,
+                            endMode(),
+                            Double.MAX_VALUE
+                        )
+                    } else {
+                        null
+                    }
+                    if (i == null) draft.add(gp) else draft.insertAt(i, gp)
+                    saveSelection()
                     refreshAll()
                 }
             )
@@ -811,6 +1096,9 @@ class MainActivity : AppCompatActivity() {
         promptName("Save route", draft.suggestedName ?: Naming.next("Route", store.routes().map { it.name })) { name ->
             store.upsertRoute(SavedRoute(name, pts, end, breaks))
             toast("Saved \"$name\"")
+            selection = Selection.Route(name)
+            reloadSaved()
+            refreshAll()
         }
     }
 
@@ -823,10 +1111,12 @@ class MainActivity : AppCompatActivity() {
                 LibItem(it.name, "${it.points.size} waypoints, ${len.roundToInt()} m, ${endLabel(it.endMode)}")
             }.toMutableList(),
             "No saved routes yet. Tap waypoints on the map and tap Save.",
-            onPick = { i -> loadRoute(routes[i]) },
+            onPick = { i -> select(routes[i], zoom = true) },
             onDelete = { i ->
-                routes.removeAt(i)
+                val gone = routes.removeAt(i)
                 store.saveRoutes(routes)
+                if ((selection as? Selection.Route)?.name == gone.name) deselect()
+                reloadSaved()
             }
         )
     }
@@ -836,14 +1126,6 @@ class MainActivity : AppCompatActivity() {
         EndMode.PING_PONG -> "back & forth"
         EndMode.LOOP -> "loop"
         EndMode.RANDOM -> "random walk"
-    }
-
-    private fun loadRoute(r: SavedRoute) {
-        b.modeGroup.check(R.id.btnModeRoute)
-        checkEndMode(r.endMode)
-        draft.replace(r.points, r.breaks)
-        refreshAll()
-        zoomToPoints(r.points)
     }
 
     private fun zoomToPoints(points: List<GeoPoint>) {
@@ -875,6 +1157,7 @@ class MainActivity : AppCompatActivity() {
             )
             return
         }
+        detachRoute()
         checkEndMode(shape.endMode)
         draft.replace(pts, result.breaks, shape.routeName(text))
         refreshAll()
@@ -907,14 +1190,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun cutPath() {
+        if (draft.points.isEmpty()) return
+        // a selected route stays saved; Cut only lifts the editor's copy
+        detachRoute()
         if (!draft.cut(endMode())) return
         refreshAll()
         toast("Route cut. Tap Paste, then tap the map or search where it goes")
     }
 
     private fun placePath(target: GeoPoint) {
+        if (draft.placing == RouteDraft.Placing.PASTE) detachRoute()
         val placed = draft.placeAt(target) ?: return
         placed.endMode?.let { checkEndMode(it) }
+        saveSelection()
         refreshAll()
         zoomToPoints(draft.points)
     }
@@ -982,7 +1270,10 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Rotate route")
             .setView(content)
-            .setPositiveButton("OK") { _, _ -> refreshAll() }
+            .setPositiveButton("OK") { _, _ ->
+                saveSelection()
+                refreshAll()
+            }
             .setNegativeButton("Cancel") { _, _ ->
                 if (stillSame()) draft.reshape(original)
                 refreshAll()
@@ -1082,7 +1373,10 @@ class MainActivity : AppCompatActivity() {
     private fun goTo(p: GeoPoint, label: String? = null) {
         b.map.controller.animateTo(p)
         when (mode) {
-            Mode.CIRCLE -> selectCenter(p)
+            Mode.CIRCLE -> {
+                deselect()
+                selectCenter(p)
+            }
             Mode.LANDMARK -> addLandmark(p, label)
             Mode.ROUTE -> if (draft.placing != null) placePath(p)
         }

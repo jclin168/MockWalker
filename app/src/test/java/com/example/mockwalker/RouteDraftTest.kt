@@ -129,3 +129,84 @@ class RouteDraftTest {
         }
     }
 }
+
+class RouteDraftEditTest {
+    private val o = GeoPoint(25.0, 121.0)
+
+    /** A point [east] m east and [north] m north of [o]. */
+    private fun at(east: Double, north: Double): GeoPoint {
+        val (la, lo) = GeoMath.destination(o.latitude, o.longitude, Math.PI / 2, east)
+        val (la2, lo2) = GeoMath.destination(la, lo, 0.0, north)
+        return GeoPoint(la2, lo2)
+    }
+
+    private fun draft(vararg pts: GeoPoint, breaks: Set<Int> = emptySet()) =
+        RouteDraft().apply { replace(pts.toList(), breaks) }
+
+    // a straight line west to east: 0 m, 40 m, 80 m
+    private val line = arrayOf(at(0.0, 0.0), at(40.0, 0.0), at(80.0, 0.0))
+
+    @Test
+    fun aTapBesideALegGoesInsideThatLeg() {
+        assertEquals(1, draft(*line).insertionIndex(at(15.0, 5.0), EndMode.ONCE, 30.0))
+        assertEquals(2, draft(*line).insertionIndex(at(60.0, -5.0), EndMode.ONCE, 30.0))
+    }
+
+    @Test
+    fun aTapBeyondAnEndExtendsTheRoute() {
+        assertEquals(0, draft(*line).insertionIndex(at(-20.0, 0.0), EndMode.ONCE, 30.0))
+        assertEquals(3, draft(*line).insertionIndex(at(100.0, 3.0), EndMode.PING_PONG, 30.0))
+    }
+
+    @Test
+    fun tapsFartherThanTheLimitFromEveryPointAreNotInsertions() {
+        // 20 m off the middle of the 40 m leg is within 30 m of no waypoint
+        assertEquals(null, draft(*line).insertionIndex(at(20.0, 25.0), EndMode.ONCE, 30.0))
+        assertEquals(null, RouteDraft().insertionIndex(o, EndMode.ONCE, 30.0))
+    }
+
+    @Test
+    fun theLoopsClosingLegAppends() {
+        val tri = draft(at(0.0, 0.0), at(40.0, 0.0), at(20.0, 40.0))
+        // beside the leg from the last point back to the first
+        assertEquals(3, tri.insertionIndex(at(5.0, 22.0), EndMode.LOOP, 30.0))
+        // an open route has no closing leg: the nearest walked leg is then b -> c (21.5 m vs 22 m to a -> b)
+        assertEquals(2, tri.insertionIndex(at(5.0, 22.0), EndMode.ONCE, 30.0))
+    }
+
+    @Test
+    fun penUpJumpsAreNotLegs() {
+        // two strokes: 0-40 and 80-120, the jump 40 -> 80 is not walked
+        val d = draft(at(0.0, 0.0), at(40.0, 0.0), at(80.0, 0.0), at(120.0, 0.0), breaks = setOf(2))
+        assertEquals(1, d.insertionIndex(at(45.0, 1.0), EndMode.ONCE, 30.0))
+        assertEquals(3, d.insertionIndex(at(78.0, 1.0), EndMode.ONCE, 30.0))
+    }
+
+    @Test
+    fun insertingAndRemovingKeepStrokesWithTheirPoints() {
+        val a = at(0.0, 0.0)
+        val b = at(40.0, 0.0)
+        val c = at(80.0, 0.0)
+        val e = at(120.0, 0.0)
+        val d = draft(a, b, c, e, breaks = setOf(2)) // strokes a-b, c-e
+        val x = at(20.0, 0.0)
+        d.insertAt(1, x)
+        assertEquals(listOf(a, x, b, c, e), d.points)
+        assertEquals(setOf(3), d.breaks)
+        d.removeAt(3) // the stroke's first point: the next one starts it now
+        assertEquals(listOf(a, x, b, e), d.points)
+        assertEquals(setOf(3), d.breaks)
+        d.removeAt(3) // the stroke is gone
+        assertEquals(emptySet<Int>(), d.breaks)
+        d.movePoint(0, c)
+        assertEquals(listOf(c, x, b), d.points)
+    }
+
+    @Test
+    fun removingTheLastPointCancelsAPendingMove() {
+        val d = draft(o)
+        d.togglePlacing(RouteDraft.Placing.MOVE)
+        d.removeAt(0)
+        assertEquals(null, d.placing)
+    }
+}

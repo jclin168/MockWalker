@@ -84,7 +84,9 @@ opens the settings page.
 |--------|---------|
 | Green dot `1` | Route start |
 | Orange dots `2`, `3`… | The other waypoints, numbered in order |
-| Blue line / circle | Route or circle being edited |
+| Blue line / circle | Route or circle being drawn, not saved yet |
+| Orange line / circle | Saved route or place that is selected: edits save to it and Start walks it |
+| Teal line / circle | Other saved routes and places; tap to select |
 | Red line / circle | Route or circle being walked |
 | Red dot with a white arrow | Current mocked position, pointing the way it walks |
 | Blue dot | Phone GPS position from the locate button |
@@ -108,7 +110,7 @@ Walks around a circle again and again.
 
 **Saved places**
 - **Save place** stores the center and radius. The default name is `Place N`, one past the highest number in use.
-- **Saved places** lists them. Tap a name to load it (switches to Circle, moves there and applies the
+- **Saved places** lists them. Tap a name to select it (switches to Circle, moves there and applies the
   radius); tap the delete button to remove it.
 - Saving under an existing name replaces it.
 
@@ -134,10 +136,29 @@ Tap waypoints on the map in order; the walker follows the line through them.
 
 A route needs at least 2 waypoints to start, 3 for Random.
 
+### Saved routes and places on the map
+Every saved route and place is always drawn on the map in teal, in every mode.
+- **Tap one to select it.** It turns orange and the app switches to Route or Circle mode. **Start walks the
+  selected one.**
+- **Edits save themselves.** While a route is selected:
+  - **Move a point**: long-press it and drag.
+  - **Delete a point**: tap it, then **Delete point**.
+  - **Add a point**: tap the map within 30 m of any of its points; the point goes into the nearest leg, or
+    before the start or after the end if you tap beyond it.
+  - Undo, end mode, Move and Rotate also save to it. Removing every point keeps its last saved version;
+    delete a route from the Routes list.
+- **Tap farther than 30 m away** from the selected route to let go of it.
+- While a selected place is shown, the Radius slider saves to it; tapping elsewhere picks a new center and
+  lets go of it.
+- Clear, Cut, Paste and Shapes replace what the editor shows without touching the saved route.
+- A new route you are drawing keeps taking taps, even on top of saved ones; Save it (it then becomes
+  selected) or Clear it to select another.
+- Points of an unsaved route can be dragged and deleted the same way.
+
 ### Saving and loading
 - **Save** stores the route with its end mode and stroke breaks. The default name is `Route N` (one past the
   highest number); for a route made with Shapes it is the shape's name or `Text <your text>`.
-- **Routes** lists saved routes with their point count, length and end mode. Tap a name to load it and zoom
+- **Routes** lists saved routes with their point count, length and end mode. Tap a name to select it and zoom
   to it; tap the delete button to remove it.
 
 ### Shapes: generated shapes and text
