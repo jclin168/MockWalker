@@ -105,6 +105,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var selection: Selection? = null
+
+    /** Placing Circle tour centers: map taps add or remove centers until Create tour or Cancel. */
+    private var pickingTour = false
+    private val tourCenters = mutableListOf<GeoPoint>()
+    private val tourOverlays = mutableListOf<org.osmdroid.views.overlay.Overlay>()
     private var savedRoutes = listOf<SavedRoute>()
     private var savedPlaces = listOf<SavedPlace>()
     private val savedOverlays = mutableListOf<org.osmdroid.views.overlay.Overlay>()
@@ -207,6 +212,111 @@ class MainActivity : AppCompatActivity() {
         )
         reloadLandmarks()
         reloadSaved()
+        tourCenters.addAll(store.tourCenters())
+    }
+
+    // ---------- circle tour centers ----------
+
+    private fun startTourPicking() {
+        pickingTour = true
+        draft.cancelPlacing()
+        showTourBar(true)
+        refreshAll()
+    }
+
+    private fun stopTourPicking() {
+        if (!pickingTour) return
+        pickingTour = false
+        showTourBar(false)
+        refreshAll()
+    }
+
+    private fun showTourBar(on: Boolean) {
+        val routeRows = if (on) View.GONE else View.VISIBLE
+        b.endGroup.visibility = routeRows
+        b.routeRowEdit.visibility = routeRows
+        b.routeRowTransform.visibility = routeRows
+        b.tourBar.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
+    /** A tap on a center removes it; anywhere else adds one (on a landmark, exactly there). */
+    private fun onTourTap(p: GeoPoint) {
+        val proj = b.map.projection
+        val tap = proj.toPixels(p, null)
+        val hit = tourCenters.indices
+            .map { i -> i to proj.toPixels(tourCenters[i], null) }
+            .map { (i, pt) -> i to hypot((pt.x - tap.x).toDouble(), (pt.y - tap.y).toDouble()) }
+            .filter { it.second <= dp(16) }
+            .minByOrNull { it.second }
+            ?.first
+        if (hit != null) {
+            tourCenters.removeAt(hit)
+        } else {
+            tourCenters.add(landmarkAt(p)?.let { GeoPoint(it.lat, it.lon) } ?: p)
+        }
+        store.saveTourCenters(tourCenters)
+        refreshAll()
+    }
+
+    private fun tourCentersInView(): List<GeoPoint> {
+        val box = b.map.boundingBox
+        return tourCenters.filter { box.contains(it) }
+    }
+
+    private fun createTour() {
+        val pts = CircleTour.build(tourCentersInView())
+        if (pts.size < 2) {
+            toast("Tap the map to place circle centers first, or pan and zoom so they show")
+            return
+        }
+        detachRoute()
+        checkEndMode(Shape.CIRCLE_TOUR.endMode)
+        draft.replace(pts, emptySet(), Shape.CIRCLE_TOUR.label)
+        stopTourPicking()
+    }
+
+    private fun clearTourCenters() {
+        if (tourCenters.isEmpty()) return
+        MaterialAlertDialogBuilder(this)
+            .setMessage("Remove all ${tourCenters.size} circle centers?")
+            .setPositiveButton("Remove") { _, _ ->
+                tourCenters.clear()
+                store.saveTourCenters(tourCenters)
+                refreshAll()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** While placing centers: each center as a dot with its 30 m and 15 m circles. */
+    private fun redrawTourCenters() {
+        tourOverlays.forEach { b.map.overlays.remove(it) }
+        tourOverlays.clear()
+        if (!pickingTour || mode != Mode.ROUTE) return
+        val ringColor = Color.argb(200, 216, 27, 96)
+        val rings = tourCenters.flatMap { c ->
+            listOf(CircleTour.OUTER_M, CircleTour.INNER_M).map { r ->
+                Polygon().apply {
+                    fillPaint.color = Color.TRANSPARENT
+                    outlinePaint.color = ringColor
+                    outlinePaint.strokeWidth = 3f
+                    points = GeoMath.circlePoints(c.latitude, c.longitude, r)
+                }
+            }
+        }
+        val dots = tourCenters.map { c ->
+            Marker(b.map).apply {
+                position = c
+                icon = icons.dot(Color.rgb(216, 27, 96), 16)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                setInfoWindow(null)
+            }
+        }
+        b.map.overlays.addAll(b.map.overlays.indexOf(polyline) + 1, rings)
+        b.map.overlays.addAll(b.map.overlays.indexOf(walkerMarker), dots)
+        tourOverlays += rings
+        tourOverlays += dots
+        b.map.invalidate()
     }
 
     // ---------- saved routes and places on the map ----------
@@ -478,6 +588,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onMapTap(p: GeoPoint) {
+        if (pickingTour) {
+            onTourTap(p)
+            return
+        }
         if (mode == Mode.ROUTE && draft.placing != null) {
             // a tapped landmark is a handy anchor, put the path's center on it
             placePath(landmarkAt(p)?.let { GeoPoint(it.lat, it.lon) } ?: p)
@@ -536,6 +650,7 @@ class MainActivity : AppCompatActivity() {
         updatePathButtons()
         redrawCircle()
         redrawRoute()
+        redrawTourCenters()
         updateHeader()
         updateStatus()
     }
@@ -703,6 +818,9 @@ class MainActivity : AppCompatActivity() {
         b.btnPastePath.setOnClickListener { togglePlacing(RouteDraft.Placing.PASTE) }
         b.btnRotatePath.setOnClickListener { showRotate() }
         b.btnLandmarks.setOnClickListener { landmarkUi.show() }
+        b.btnTourCreate.setOnClickListener { createTour() }
+        b.btnTourCancel.setOnClickListener { stopTourPicking() }
+        b.btnTourClear.setOnClickListener { clearTourCenters() }
         b.btnMyLocation.setOnClickListener { goToMyLocation() }
         b.btnMapType.setOnClickListener { showMapTypes() }
 
@@ -714,6 +832,10 @@ class MainActivity : AppCompatActivity() {
         if ((selection is Selection.Route && m != Mode.ROUTE) || (selection is Selection.Place && m != Mode.CIRCLE)) {
             mode = m
             deselect()
+        }
+        if (m != Mode.ROUTE && pickingTour) {
+            pickingTour = false
+            showTourBar(false)
         }
         mode = m
         draft.cancelPlacing()
@@ -765,8 +887,11 @@ class MainActivity : AppCompatActivity() {
             Mode.CIRCLE -> (selection as? Selection.Place)?.let { "Place \"${it.name}\"" }
                 ?: center?.let { String.format(Locale.US, "Center: %.6f, %.6f", it.latitude, it.longitude) }
                 ?: "Tap the map to choose a location"
-            Mode.ROUTE -> (selection as? Selection.Route)?.let { "\"${it.name}\": ${draft.points.size} waypoints" }
-                ?: "Route: ${draft.points.size} waypoints"
+            Mode.ROUTE -> when {
+                pickingTour -> "Circle tour: ${tourCenters.size} centers"
+                selection is Selection.Route -> "\"${selection?.name}\": ${draft.points.size} waypoints"
+                else -> "Route: ${draft.points.size} waypoints"
+            }
             Mode.LANDMARK -> "Landmarks: ${landmarks.size}"
         }
     }
@@ -791,7 +916,9 @@ class MainActivity : AppCompatActivity() {
                 String.format(Locale.US, "Circumference %.0f m, one lap %s", circ, mmss(circ / (v / 3.6)))
             }
             Mode.ROUTE ->
-                if (draft.placing == RouteDraft.Placing.MOVE) {
+                if (pickingTour) {
+                    "Tap the map to add a circle center, tap one to remove it, then Create tour"
+                } else if (draft.placing == RouteDraft.Placing.MOVE) {
                     "Tap the map or search a place to move the route's center there"
                 } else if (draft.placing == RouteDraft.Placing.PASTE) {
                     "Tap the map or search a place to paste the route centered there"
@@ -1160,17 +1287,15 @@ class MainActivity : AppCompatActivity() {
 
     /** Replaces the waypoints with a shape centered on the middle of the map; Save stores it as a route. */
     private fun applyShape(shape: Shape, sizeM: Double, rotationDeg: Double, text: String, pitchM: Double? = null) {
+        if (shape == Shape.CIRCLE_TOUR) {
+            startTourPicking()
+            return
+        }
         val c = b.map.mapCenter.let { GeoPoint(it.latitude, it.longitude) }
-        val result = shape.generate(c, sizeM, rotationDeg, text, pitchM, landmarksInView())
+        val result = shape.generate(c, sizeM, rotationDeg, text, pitchM)
         val pts = result?.points
         if (pts == null || pts.size < 2) {
-            toast(
-                if (shape == Shape.CIRCLE_TOUR) {
-                    "No landmarks in view. Add some in Landmark mode, or pan and zoom so they show"
-                } else {
-                    "Enter text using letters A-Z or digits 0-9"
-                }
-            )
+            toast("Enter text using letters A-Z or digits 0-9")
             return
         }
         detachRoute()
@@ -1178,12 +1303,6 @@ class MainActivity : AppCompatActivity() {
         draft.replace(pts, result.breaks, shape.routeName(text))
         refreshAll()
         zoomToPoints(pts)
-    }
-
-    /** Landmarks inside the visible part of the map: the circle tour's centers (waypoints never are). */
-    private fun landmarksInView(): List<GeoPoint> {
-        val box = b.map.boundingBox
-        return landmarks.map { GeoPoint(it.lat, it.lon) }.filter { box.contains(it) }
     }
 
     // ---------- move, cut / paste, rotate ----------

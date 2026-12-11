@@ -111,6 +111,22 @@ class Store(private val sp: SharedPreferences) {
         saveLandmarks(list)
     }
 
+    // ----- circle tour centers -----
+
+    /** Points placed by hand as Circle tour centers; separate from landmarks and waypoints. */
+    fun tourCenters(): List<GeoPoint> = try {
+        val arr = JSONArray(sp.getString("tour_centers", "[]"))
+        List(arr.length()) { i -> arr.getJSONArray(i).let { GeoPoint(it.getDouble(0), it.getDouble(1)) } }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    fun saveTourCenters(list: List<GeoPoint>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONArray().put(it.latitude).put(it.longitude)) }
+        sp.edit().putString("tour_centers", arr.toString()).apply()
+    }
+
     // ----- routes -----
 
     fun routes(): MutableList<SavedRoute> {

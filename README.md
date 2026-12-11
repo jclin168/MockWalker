@@ -169,7 +169,7 @@ Every saved route and place is always drawn on the map in teal, in every mode.
 | Spiral | Radius, rotation | Once |
 | Triangle / Pentagon / Hexagon | Radius, rotation | Loop |
 | Text | Letter height, rotation, text, letter pitch | Once |
-| Circle tour | None (fixed 30 m and 15 m circles) | Loop |
+| Circle tour | Circle centers you place on the map (fixed 30 m and 15 m circles) | Loop |
 
 - Radius or letter height can be 5 to 5000 m. Rotation is in degrees, clockwise; at 0 the first vertex
   points due north, and text reads west to east.
@@ -179,17 +179,20 @@ Every saved route and place is always drawn on the map in teal, in every mode.
   blank for the default (0.75 × the letter height). Below half the letter height, letters overlap.
 - The dialog remembers the last shape and every field.
 
-**Circle tour** builds one closed, single-stroke loop around several points instead of the map center:
-1. Mark the points first as landmarks (Landmark mode). Waypoints are never used as centers.
-2. Pan and zoom so the points you want are **visible on the map**; points outside the view are left out.
-3. Shapes › **Circle tour** › Create.
+**Circle tour** builds one closed, single-stroke loop around circle centers you place by hand:
+1. Shapes › **Circle tour** › Create. The panel switches to **Cancel / Clear / Create tour**.
+2. Tap the map to place circle centers; each shows its 30 m and 15 m circles. Tap a center again to remove
+   it. Tapping a landmark puts a center exactly on it. **Clear** removes all centers.
+3. Pan and zoom so the centers you want are **visible on the map**; centers outside the view are left out.
+4. Tap **Create tour**. **Cancel** leaves without changing the route.
 
-Every landmark in view becomes the center of a 30 m and a 15 m circle. The points are visited
+Circle centers are their own kind of point, separate from landmarks and waypoints, and they are kept for
+next time. Every center in view becomes the center of a 30 m and a 15 m circle. The points are visited
 in the order with the shortest total length (the exact best order for up to 8 points, a very good one beyond).
 At each point the walker arrives on the 30 m circle at the spot facing the previous point, walks the whole
 circle round to the spot facing the next point, steps 15 m in, walks the whole 15 m circle, steps back out,
 and heads straight for the next point's 30 m circle. After the last point it walks straight back to the first,
-and the loop repeats. Landmarks at the same spot count once. The current waypoints are replaced by the loop.
+and the loop repeats. Centers at the same spot count once. The current waypoints are replaced by the loop.
 
 ### Move, cut / paste, rotate
 | Button | How to use it |

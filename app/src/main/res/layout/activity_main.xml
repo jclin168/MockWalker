@@ -314,6 +314,7 @@
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
                     <LinearLayout
+                        android:id="@+id/routeRowEdit"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal">
@@ -370,6 +371,7 @@
 
                     <!-- move, cut/paste and rotate the drawn path as a whole -->
                     <LinearLayout
+                        android:id="@+id/routeRowTransform"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal">
@@ -435,6 +437,51 @@
                             android:layout_weight="1"
                             android:minWidth="0dp"
                             android:text="Rotate" />
+                    </LinearLayout>
+
+                    <!-- circle tour: placing circle centers on the map -->
+                    <LinearLayout
+                        android:id="@+id/tourBar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <Button
+                            android:id="@+id/btnTourCancel"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:minHeight="38dp"
+                            android:text="Cancel" />
+
+                        <Button
+                            android:id="@+id/btnTourClear"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:minHeight="38dp"
+                            android:text="Clear" />
+
+                        <Button
+                            android:id="@+id/btnTourCreate"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1.4"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:minHeight="38dp"
+                            android:text="Create tour" />
                     </LinearLayout>
                 </LinearLayout>
 

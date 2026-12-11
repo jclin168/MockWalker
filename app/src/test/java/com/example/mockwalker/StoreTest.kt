@@ -56,6 +56,16 @@ class StoreTest {
     }
 
     @Test
+    fun tourCentersRoundTrip() {
+        val pts = listOf(GeoPoint(25.0, 121.5), GeoPoint(-33.9, 151.2))
+        store.saveTourCenters(pts)
+        val got = Store(sp).tourCenters()
+        assertEquals(pts.map { it.latitude to it.longitude }, got.map { it.latitude to it.longitude })
+        store.saveTourCenters(emptyList())
+        assertTrue(Store(sp).tourCenters().isEmpty())
+    }
+
+    @Test
     fun upsertReplacesBySameName() {
         store.upsertPlace(SavedPlace("A", 1.0, 1.0, 10))
         store.upsertPlace(SavedPlace("B", 2.0, 2.0, 20))
