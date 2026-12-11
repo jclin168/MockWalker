@@ -32,7 +32,8 @@ class CircleTourTest {
     private fun assertCirclesCovered(c: GeoPoint, path: List<GeoPoint>) {
         for (r in listOf(CircleTour.OUTER_M, CircleTour.INNER_M)) {
             val on = path.filter { kotlin.math.abs(dist(c, it) - r) < 0.05 }
-            assertTrue("circle $r m around $c: gap ${largestGapDeg(c, on)}°", largestGapDeg(c, on) < 20.0)
+            // a 15 m circle at 5 m spacing has 18 points, one every 20°
+            assertTrue("circle $r m around $c: gap ${largestGapDeg(c, on)}°", largestGapDeg(c, on) < 25.0)
         }
     }
 

@@ -178,6 +178,8 @@ Every saved route and place is always drawn on the map in teal, in every mode.
 - Letter pitch is the distance from the start of one letter to the start of the next, 1 to 10000 m; leave it
   blank for the default (0.75 × the letter height). Below half the letter height, letters overlap.
 - The dialog remembers the last shape and every field.
+- Points on curves (spirals and the circles of a circle tour) are about 5 m apart, never closer. A spiral much
+  smaller than that keeps little more than its two ends.
 
 **Circle tour** builds one closed, single-stroke loop around circle centers you place by hand:
 1. Shapes › **Circle tour** › Create. The panel switches to **Cancel / Clear / Create tour**.

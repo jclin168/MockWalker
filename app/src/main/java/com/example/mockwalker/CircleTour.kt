@@ -2,7 +2,8 @@ package com.example.mockwalker
 
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
+import kotlin.math.asin
+import kotlin.math.floor
 import kotlin.math.max
 import org.osmdroid.util.GeoPoint
 
@@ -20,9 +21,8 @@ object CircleTour {
     const val OUTER_M = 30.0
     const val INNER_M = 15.0
 
-    /** Circles get a waypoint about this often, and never fewer than [MIN_POINTS]. */
-    private const val SPACING_M = 3.0
-    private const val MIN_POINTS = 24
+    /** Consecutive waypoints on a circle are at least this far apart, in a straight line. */
+    private const val SPACING_M = ShapeGen.MIN_SPACING_M
 
     /** Up to this many centers the order is found by trying every one. */
     private const val EXACT_LIMIT = 8
@@ -75,10 +75,13 @@ object CircleTour {
         out.add(at(c, outA, outerM))
     }
 
-    /** Waypoints along a circle from [startRad], sweeping [sweepRad] (positive = clockwise), both ends included. */
+    /**
+     * Waypoints along a circle from [startRad], sweeping [sweepRad] (positive = clockwise), both ends
+     * included, as many as fit with each chord at least [SPACING_M] long.
+     */
     private fun arc(out: MutableList<GeoPoint>, c: GeoPoint, r: Double, startRad: Double, sweepRad: Double) {
-        val perTurn = max(MIN_POINTS, ceil(2 * PI * r / SPACING_M).toInt())
-        val steps = max(1, ceil(abs(sweepRad) / (2 * PI) * perTurn).toInt())
+        val minStep = if (SPACING_M >= 2 * r) PI else 2 * asin(SPACING_M / (2 * r))
+        val steps = max(1, floor(abs(sweepRad) / minStep).toInt())
         for (k in 0..steps) out.add(at(c, startRad + sweepRad * k / steps, r))
     }
 

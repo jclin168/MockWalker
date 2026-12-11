@@ -25,9 +25,10 @@ object ShapeGen {
     fun spiral(center: GeoPoint, radiusM: Double, rotationDeg: Double = 0.0, turns: Double = 3.0): Result {
         val maxAngle = 2 * PI * turns
         val rot = Math.toRadians(rotationDeg)
-        // about 3 m between points, at least 24 per turn so small spirals stay round;
-        // the tight inner turns would crowd points together, so those are thinned to MIN_SPACING_M
-        val steps = max(ceil(turns * 24).toInt(), ceil(PI * radiusM * turns / 3.0).toInt())
+        // sampled finely (about every 0.25 m, at least 24 per turn), then thinned so consecutive
+        // points are MIN_SPACING_M apart in a straight line; a spiral much smaller than that spacing
+        // keeps little more than its two ends
+        val steps = max(ceil(turns * 24).toInt(), ceil(PI * radiusM * turns / 0.25).toInt())
         val dense = List(steps + 1) { i ->
             val a = maxAngle * i / steps
             project(center, a + rot, radiusM * a / maxAngle)
@@ -35,8 +36,8 @@ object ShapeGen {
         return Result(thin(dense, MIN_SPACING_M))
     }
 
-    /** Closest two consecutive points of a generated curve may be. */
-    const val MIN_SPACING_M = 1.0
+    /** Closest two consecutive points of a generated curve may be (spirals, circle tours). */
+    const val MIN_SPACING_M = 5.0
 
     /**
      * Drops points closer than [minM] to the previous kept one. The first and last points stay
