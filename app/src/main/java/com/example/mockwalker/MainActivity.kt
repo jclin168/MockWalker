@@ -299,6 +299,21 @@ class MainActivity : AppCompatActivity() {
 
     /** Picks a saved route or place: it is highlighted, edits save to it, and Start walks it. */
     private fun select(item: Any, zoom: Boolean) {
+        // picking a route replaces the editor; don't drop a route that was drawn but never saved
+        if (item is SavedRoute && selection !is Selection.Route && draft.points.isNotEmpty()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Discard the unsaved route?")
+                .setMessage(
+                    "The route being drawn (${draft.points.size} waypoints) is not saved. Save it first to keep it."
+                )
+                .setPositiveButton("Discard") { _, _ ->
+                    draft.clear()
+                    select(item, zoom)
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
         deselect()
         when (item) {
             is SavedRoute -> {
@@ -371,7 +386,8 @@ class MainActivity : AppCompatActivity() {
         return draft.points.indices
             .map { i -> i to proj.toPixels(draft.points[i], null) }
             .map { (i, pt) -> i to hypot((pt.x - tap.x).toDouble(), (pt.y - tap.y).toDouble()) }
-            .filter { it.second <= dp(20) }
+            // about the drawn dot (18 dp): wider would swallow the taps meant to add a point next to it
+            .filter { it.second <= dp(10) }
             .minByOrNull { it.second }
             ?.first
     }
