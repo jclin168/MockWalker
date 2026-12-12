@@ -16,7 +16,8 @@ class ShapeTest {
                 Shape.TRIANGLE to EndMode.LOOP,
                 Shape.PENTAGON to EndMode.LOOP,
                 Shape.HEXAGON to EndMode.LOOP,
-                Shape.TEXT to EndMode.ONCE
+                Shape.TEXT to EndMode.ONCE,
+                Shape.CIRCLE_TOUR to EndMode.LOOP
             ),
             Shape.entries.associateWith { it.endMode }
         )
@@ -25,7 +26,7 @@ class ShapeTest {
     @Test
     fun everyShapeGeneratesAWalkablePath() {
         Shape.entries.forEach { s ->
-            val pts = s.generate(c, 50.0, 0.0, "HI", null)?.points.orEmpty()
+            val pts = s.generate(c, 50.0, 0.0, "HI", null, listOf(c))?.points.orEmpty()
             assert(pts.size >= 2) { "$s gave ${pts.size} points" }
         }
         assertEquals(3, Shape.TRIANGLE.generate(c, 50.0, 0.0, "", null)?.points?.size)
@@ -34,6 +35,9 @@ class ShapeTest {
 
     @Test
     fun textWithoutSupportedCharactersGivesNothing() = assertNull(Shape.TEXT.generate(c, 40.0, 0.0, "!? ", null))
+
+    @Test
+    fun circleTourNeedsCenters() = assertNull(Shape.CIRCLE_TOUR.generate(c, 30.0, 0.0, "", null, emptyList()))
 
     @Test
     fun namesForSave() {

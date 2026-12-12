@@ -18,6 +18,7 @@ class Prefs(private val sp: SharedPreferences) {
     // new key: random speed now defaults to off, and the old key held the earlier default (on)
     var speedRandom by BoolPref("speed_random_v2", false)
     var gpsDrift by BoolPref("gps_drift", true)
+    var updateIntervalMs by LongPref("update_interval_ms", UpdateInterval.DEFAULT_MS)
     var mapType by EnumPref("map_type", MapType.MAP)
 
     // ----- shapes & text dialog -----
@@ -42,6 +43,11 @@ class Prefs(private val sp: SharedPreferences) {
     private inner class FloatPref(val key: String, val def: Float) {
         operator fun getValue(thisRef: Any?, p: Any?): Float = sp.getFloat(key, def)
         operator fun setValue(thisRef: Any?, p: Any?, v: Float) = sp.edit { putFloat(key, v) }
+    }
+
+    private inner class LongPref(val key: String, val def: Long) {
+        operator fun getValue(thisRef: Any?, p: Any?): Long = sp.getLong(key, def)
+        operator fun setValue(thisRef: Any?, p: Any?, v: Long) = sp.edit { putLong(key, v) }
     }
 
     private inner class BoolPref(val key: String, val def: Boolean) {

@@ -5,7 +5,6 @@ import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -20,20 +19,40 @@ enum class Shape(val label: String) {
     TRIANGLE("Triangle"),
     PENTAGON("Pentagon"),
     HEXAGON("Hexagon"),
-    TEXT("Text");
+    TEXT("Text"),
 
-    /** Polygons close on themselves; spiral and text read best walked once. */
-    val endMode get() = if (this == TRIANGLE || this == PENTAGON || this == HEXAGON) EndMode.LOOP else EndMode.ONCE
+    /** 40 m and 20 m circles around circle centers placed by hand, joined into the shortest loop. */
+    CIRCLE_TOUR("Circle tour");
+
+    /** Polygons and the circle tour close on themselves; spiral and text read best walked once. */
+    val endMode get() = when (this) {
+        TRIANGLE, PENTAGON, HEXAGON, CIRCLE_TOUR -> EndMode.LOOP
+        SPIRAL, TEXT -> EndMode.ONCE
+    }
+
+    /** Whether the size and rotation fields apply (the circle tour has fixed radii and no orientation). */
+    val sized get() = this != CIRCLE_TOUR
 
     fun routeName(text: String) = if (this == TEXT) "Text $text" else label
 
-    /** Waypoints centered on [center]; null when text has no supported character. */
-    fun generate(center: GeoPoint, sizeM: Double, rotationDeg: Double, text: String, pitchM: Double?) = when (this) {
+    /**
+     * Waypoints centered on [center], or around each of [tourCenters] for the circle tour;
+     * null when there is nothing to draw (text without a supported character, a tour without centers).
+     */
+    fun generate(
+        center: GeoPoint,
+        sizeM: Double,
+        rotationDeg: Double,
+        text: String,
+        pitchM: Double?,
+        tourCenters: List<GeoPoint> = emptyList()
+    ) = when (this) {
         SPIRAL -> ShapeGen.spiral(center, sizeM, rotationDeg)
         TRIANGLE -> ShapeGen.polygon(center, 3, sizeM, rotationDeg)
         PENTAGON -> ShapeGen.polygon(center, 5, sizeM, rotationDeg)
         HEXAGON -> ShapeGen.polygon(center, 6, sizeM, rotationDeg)
         TEXT -> ShapeGen.text(center, text, sizeM, rotationDeg, pitchM)
+        CIRCLE_TOUR -> CircleTour.build(tourCenters).takeIf { it.isNotEmpty() }?.let { ShapeGen.Result(it) }
     }
 }
 
@@ -49,18 +68,39 @@ class ShapesDialog(
 
     /** Replaces the waypoints with a shape centered on the middle of the map; Save stores it as a route. */
     fun show() {
-        val shapes = Shape.values()
-        val group = RadioGroup(activity)
-        shapes.forEachIndexed { i, s ->
-            group.addView(
-                RadioButton(activity).apply {
+        // three rows of two so the choices fit small screens, the circle tour and spiral first
+        val rows = listOf(
+            listOf(Shape.CIRCLE_TOUR, Shape.SPIRAL),
+            listOf(Shape.TRIANGLE, Shape.PENTAGON),
+            listOf(Shape.HEXAGON, Shape.TEXT)
+        )
+        check(rows.flatten().toSet() == Shape.entries.toSet()) { "every shape needs a place in the rows" }
+        val radios = LinkedHashMap<Shape, RadioButton>()
+        val grid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        rows.forEach { row ->
+            val line = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+            row.forEach { shape ->
+                val rb = RadioButton(activity).apply {
                     id = View.generateViewId()
-                    text = s.label
-                    tag = i
+                    text = shape.label
                 }
-            )
+                radios[shape] = rb
+                line.addView(rb, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            grid.addView(line)
         }
+        var picked = prefs.shape
         val sizeLabel = TextView(activity).apply { setPadding(0, dp(12), 0, 0) }
+        val rotationLabel = TextView(activity).apply {
+            text = "Rotation (degrees, clockwise)"
+            setPadding(0, dp(12), 0, 0)
+        }
+        val tourNote = TextView(activity).apply {
+            text = "Next, tap the map to place circle centers (tap one again to remove it), then tap " +
+                "Create tour. Each center in view gets a 40 m and a 20 m circle; all are joined by the " +
+                "shortest connections into one loop."
+            setPadding(0, dp(12), 0, 0)
+        }
         val etSize = EditText(activity).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             setSingleLine()
@@ -103,8 +143,11 @@ class ShapesDialog(
                 null -> {}
             }
         }
-        group.setOnCheckedChangeListener { g, checkedId ->
-            val isText = shapes[g.findViewById<View>(checkedId).tag as Int] == Shape.TEXT
+        fun onPicked(picked: Shape) {
+            val isText = picked == Shape.TEXT
+            val sizedVis = if (picked.sized) View.VISIBLE else View.GONE
+            listOf(sizeLabel, etSize, rotationLabel, etRotation).forEach { it.visibility = sizedVis }
+            tourNote.visibility = if (picked.sized) View.GONE else View.VISIBLE
             if (isText != sizeIsText) {
                 stashSize()
                 sizeIsText = isText
@@ -115,22 +158,26 @@ class ShapesDialog(
             pitchLabel.visibility = etText.visibility
             etPitch.visibility = etText.visibility
         }
-        val lastShape = shapes.indexOf(prefs.shape)
-        group.check(group.getChildAt(lastShape).id)
+        // the buttons sit in separate rows, so keeping just one checked is done here instead of by a RadioGroup
+        radios.forEach { (shape, rb) ->
+            rb.setOnCheckedChangeListener { _, checked ->
+                if (!checked) return@setOnCheckedChangeListener
+                picked = shape
+                radios.values.filter { it !== rb }.forEach { it.isChecked = false }
+                onPicked(shape)
+            }
+        }
+        radios.getValue(prefs.shape).isChecked = true
 
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
-            addView(group)
+            addView(grid)
             addView(sizeLabel)
             addView(etSize)
-            addView(
-                TextView(context).apply {
-                    text = "Rotation (degrees, clockwise)"
-                    setPadding(0, dp(12), 0, 0)
-                }
-            )
+            addView(rotationLabel)
             addView(etRotation)
+            addView(tourNote)
             addView(etText)
             pitchLabel.text = "Letter pitch (m), start of one letter to the next"
             addView(pitchLabel)
@@ -139,16 +186,18 @@ class ShapesDialog(
         updatePitchHint()
         MaterialAlertDialogBuilder(activity)
             .setTitle("Shapes & text")
-            .setMessage("Centered on the middle of the map. Replaces the current waypoints.")
+            .setMessage(
+                "Centered on the middle of the map, or around the points in view. Replaces the current waypoints."
+            )
             .setView(content)
             .setPositiveButton("Create") { _, _ ->
-                val shape = shapes[group.findViewById<View>(group.checkedRadioButtonId).tag as Int]
+                val shape = picked
                 stashSize()
                 prefs.shape = shape
                 prefs.rotationDeg = etRotation.text.toString().trim()
                 prefs.text = etText.text.toString().trim()
                 prefs.pitchM = etPitch.text.toString().trim()
-                val size = etSize.text.toString().toDoubleOrNull()
+                val size = if (shape.sized) etSize.text.toString().toDoubleOrNull() else CircleTour.OUTER_M
                 if (size == null || size !in 5.0..5000.0) {
                     toast("Size must be between 5 and 5000 m")
                     return@setPositiveButton

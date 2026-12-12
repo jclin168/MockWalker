@@ -20,6 +20,14 @@ class PrefsTest {
         assertEquals("", p.text)
         assertEquals("", p.pitchM)
         assertEquals(MapType.MAP, p.mapType)
+        assertEquals(1000L, p.updateIntervalMs)
+    }
+
+    @Test
+    fun updateIntervalSurvivesANewInstance() {
+        val sp = MemoryPrefs()
+        Prefs(sp).updateIntervalMs = 2000L
+        assertEquals(2000L, Prefs(sp).updateIntervalMs)
     }
 
     @Test
