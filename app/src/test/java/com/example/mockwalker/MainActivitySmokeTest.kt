@@ -284,6 +284,36 @@ class MainActivitySmokeTest {
         assertEquals(listOf(3), drawnRouteSizes(act))
     }
 
+    @Test
+    fun hidingTheActiveProfileHandsActiveToAShownOneSoNewItemsStayVisible() {
+        val store = Store(ctx)
+        store.saveProfiles(listOf(Profile(DEFAULT_PROFILE), Profile("taipei")))
+        val act = launch()
+        tool(act, "Profiles…")
+        var dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        fun box(
+            name: String
+        ) = findAll(dlg.window!!.decorView).filterIsInstance<android.widget.CheckBox>().single {
+            it.text.startsWith(name)
+        }
+        box(DEFAULT_PROFILE).isChecked = false
+        idle()
+        assertEquals("taipei", Prefs(ctx).activeProfile)
+        // the last shown profile cannot be hidden
+        box("taipei").isChecked = false
+        idle()
+        assertTrue(box("taipei").isChecked)
+        assertTrue(Store(ctx).profiles().single { it.name == "taipei" }.visible)
+        dlg.dismiss()
+
+        showAt(act, a0)
+        act.findViewById<android.view.View>(R.id.btnModeLandmark).performClick()
+        act.onMapTap(a0)
+        answerPrompt("Cafe")
+        assertEquals(setOf("taipei"), Store(ctx).landmarks().single().profiles)
+        assertEquals("Landmarks: 1", header(act))
+    }
+
     private fun at(from: GeoPoint, bearingDeg: Double, m: Double) =
         GeoMath.destination(from.latitude, from.longitude, Math.toRadians(bearingDeg), m).let {
             GeoPoint(it.first, it.second)

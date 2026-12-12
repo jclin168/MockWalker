@@ -536,6 +536,11 @@ class MainActivity : AppCompatActivity() {
         refreshAll()
     }
 
+    private fun setProfileVisible(name: String, visible: Boolean) {
+        store.saveProfiles(store.profiles().map { if (it.name == name) it.copy(visible = visible) else it })
+        profilesChanged()
+    }
+
     /** Lists profiles: check to show, Active for new items, delete; plus New profile. Changes apply at once. */
     private fun showProfiles() {
         val box = LinearLayout(this).apply {
@@ -558,19 +563,20 @@ class MainActivity : AppCompatActivity() {
                     CheckBox(this).apply {
                         text = "${pr.name}\n$nRoutes routes, $nMarks landmarks"
                         isChecked = pr.visible
-                        setOnCheckedChangeListener { _, on ->
-                            store.saveProfiles(
-                                store.profiles().map {
-                                    if (it.name ==
-                                        pr.name
-                                    ) {
-                                        it.copy(visible = on)
-                                    } else {
-                                        it
-                                    }
+                        setOnCheckedChangeListener { box, on ->
+                            if (!on && pr.name == activeProfile()) {
+                                // new items go into the active profile, so it must stay shown: hand Active on
+                                val other = store.profiles().firstOrNull { it.visible && it.name != pr.name }
+                                if (other == null) {
+                                    toast("Show another profile first: new items go into the one shown")
+                                    box.isChecked = true
+                                    return@setOnCheckedChangeListener
                                 }
-                            )
-                            profilesChanged()
+                                prefs.activeProfile = other.name
+                                toast("New items now go into ${other.name}")
+                            }
+                            setProfileVisible(pr.name, on)
+                            box.post { fill() }
                         }
                     },
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -682,13 +688,17 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- export / import ----------
 
-    private var pendingExport: String? = null
-
     private val exportLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-            val text = pendingExport
-            pendingExport = null
-            if (uri == null || text == null) return@registerForActivityResult
+            // the chosen profiles are kept in prefs, not memory: the activity may be recreated while the picker is open
+            val chosen = prefs.pendingExport.split('\n').filter { it.isNotEmpty() }.toSet()
+            prefs.pendingExport = ""
+            if (uri == null) return@registerForActivityResult
+            if (chosen.isEmpty()) {
+                toast("Export failed, try again")
+                return@registerForActivityResult
+            }
+            val text = exportJson(chosen)
             runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
                 .onSuccess { toast("Exported") }
                 .onFailure { toast("Export failed: ${it.message}") }
@@ -724,7 +734,7 @@ class MainActivity : AppCompatActivity() {
                     toast("Choose at least one profile")
                     return@setPositiveButton
                 }
-                pendingExport = exportJson(chosen.toSet())
+                prefs.pendingExport = chosen.joinToString("\n")
                 val stamp = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())
                 val label = chosen.joinToString("-").replace(Regex("[^A-Za-z0-9_-]"), "_")
                 exportLauncher.launch("mockwalker-$label-$stamp.json")

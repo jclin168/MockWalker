@@ -21,6 +21,9 @@ class Prefs(private val sp: SharedPreferences) {
 
     /** Profile new routes and landmarks go into. */
     var activeProfile by StringPref("active_profile", DEFAULT_PROFILE)
+
+    /** Profiles picked for an export while the save-file picker is open (newline-separated). */
+    var pendingExport by StringPref("pending_export", "")
     var updateIntervalMs by LongPref("update_interval_ms", UpdateInterval.DEFAULT_MS)
     var mapType by EnumPref("map_type", MapType.MAP)
 

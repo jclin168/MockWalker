@@ -47,7 +47,8 @@ object Transfer {
     /** Reads a file written by [toJson]. Broken entries are skipped and counted; a wrong file throws. */
     fun parse(text: String): Parsed {
         val root = try {
-            JSONObject(text)
+            // a byte-order mark (Windows Notepad adds one) is not part of the JSON
+            JSONObject(text.removePrefix("\uFEFF"))
         } catch (_: Exception) {
             throw ImportException("This is not a JSON file.")
         }

@@ -32,6 +32,12 @@ class TransferTest {
     }
 
     @Test
+    fun aByteOrderMarkIsIgnored() {
+        val text = "\uFEFF" + Transfer.toJson(emptyList(), listOf(SavedLandmark("A", 1.0, 2.0)))
+        assertEquals(1, Transfer.parse(text).bundle.landmarks.size)
+    }
+
+    @Test
     fun wrongFilesSayWhy() {
         assertTrue(parseError("not json").contains("not a JSON"))
         assertTrue(parseError("""{"routes":[]}""").contains("not a Mock Walker"))
