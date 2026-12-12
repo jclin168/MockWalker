@@ -17,13 +17,14 @@ phone see the position, speed and heading change as it walks.
 4. [Route mode: follow a route](#route-mode-follow-a-route)
 5. [Landmark mode: landmarks and favorites](#landmark-mode-landmarks-and-favorites)
 6. [Speed, random speed and GPS drift](#speed-random-speed-and-gps-drift)
-7. [Search, locate and map types](#search-locate-and-map-types)
-8. [Editing while walking](#editing-while-walking)
-9. [Notification and background running](#notification-and-background-running)
-10. [Data storage](#data-storage)
-11. [FAQ](#faq)
-12. [Development: build and checks](#development-build-and-checks)
-13. [How it works](#how-it-works)
+7. [Profiles, export and import](#profiles-export-and-import)
+8. [Search, locate and map types](#search-locate-and-map-types)
+9. [Editing while walking](#editing-while-walking)
+10. [Notification and background running](#notification-and-background-running)
+11. [Data storage](#data-storage)
+12. [FAQ](#faq)
+13. [Development: build and checks](#development-build-and-checks)
+14. [How it works](#how-it-works)
 
 ---
 
@@ -47,7 +48,7 @@ opens the settings page.
 │ └──────────────────────────────┘     │
 │                                 (◎)  │  ② Go to the phone's GPS position
 │                                 (▦)  │  ③ Map type: Map / Satellite / Hybrid
-│                                      │
+│                                 (⚙)  │  ⑩ Tools: speed, profiles, export, import…
 │              M  A  P                 │  ④ Map: a tap adds a point, sets the center
 │        ● 1 ── ● 2 ── ● 3             │     or adds a landmark, depending on the mode
 │                   ▲ (walker arrow)   │     blue = being edited, red = being walked
@@ -59,9 +60,8 @@ opens the settings page.
 │ │ [Once|Back & forth|Loop|Random]  │ │  ⑦ Controls for the mode (Route shown)
 │ │ Undo  Clear  [Save] [Routes]     │ │
 │ │ [Shapes] Move  Cut  Paste Rotate │ │
-│ │ 15.0 km/h  ━━━━━━●━━━━━━━━━━     │ │  ⑧ Speed
-│ │ ◯ Random ±5     ● Drift ±2 m     │ │  ⑨ Random speed / GPS drift
-│ │ Length 320 m, one pass 1 min 17 s│ │  ⑩ Status
+│ │ Speed 15.0 km/h · drift ›        │ │  ⑧ Speed (tap to change)
+│ │ Length 320 m, one pass 1 min 17 s│ │  ⑨ Status
 │ └──────────────────────────────────┘ │
 └──────────────────────────────────────┘
 ```
@@ -70,14 +70,14 @@ opens the settings page.
 |---|---------|--------------|
 | ① | Search bar | Type a place name (looked up with OpenStreetMap Nominatim) or coordinates such as `25.0330,121.5654`. The map moves there and the current mode acts on it, see [Search](#search). |
 | ② | Locate | Moves the map to the phone's current GPS position and puts a blue dot there. |
-| ③ | Map type | Switches between Map (OpenStreetMap), Satellite (Esri imagery) and Hybrid (imagery with roads and place names). The choice is remembered. Below it, **⚙** sets the [GPS update interval](#gps-update-interval). |
+| ③ | Map type | Switches between Map (OpenStreetMap), Satellite (Esri imagery) and Hybrid (imagery with roads and place names). The choice is remembered. |
 | ④ | Map | Pinch to zoom, drag to pan. What a tap does depends on the mode. Shapes being edited are blue, the walk in progress is red, and the red arrow shows the current position and heading. |
 | ⑤ | Header | On the left, the center coordinates, waypoint count or landmark count. **Start / Stop** starts or stops the walk. **▾ / ▴** collapses or expands the panel; Start/Stop stays reachable when it is collapsed, and the map gets more room. |
 | ⑥ | Mode | **Circle**, **Route** or **Landmark**. |
 | ⑦ | Mode controls | Change with the mode, see the sections below. |
-| ⑧ | Speed | 1 to 30 km/h in 0.5 steps, 15 km/h by default. Can change while walking. |
-| ⑨ | Switches | **Random ±5**: random speed (off by default). **Drift ±2 m**: GPS drift on routes (on by default). |
-| ⑩ | Status | What is being walked, plus the length or area of the shape being edited, how long one pass takes, and what to do next. |
+| ⑧ | Speed | The walking speed, `±5` when random speed is on, the live speed while walking, and `drift` when GPS drift is on. Tap it to open the [speed dialog](#speed-random-speed-and-gps-drift). |
+| ⑨ | Status | What is being walked, plus the length or area of the shape being edited, how long one pass takes, and what to do next. |
+| ⑩ | Tools | A menu: **Speed…**, **Profiles…**, **Export routes & landmarks…**, **Import routes & landmarks…** and **GPS update interval…**, see [Profiles, export and import](#profiles-export-and-import). |
 
 ### Map markers
 | Marker | Meaning |
@@ -216,7 +216,8 @@ center, a waypoint, or the target of a move or paste.
 1. Tap **Landmark**.
 2. Tap the map (or search a place; its name becomes the default) and enter a name. The default name is
    `Landmark N` (one past the highest number).
-3. Reusing an existing name moves that landmark and keeps its favorite category.
+3. The landmark goes into the **active profile** (see [Profiles](#profiles-export-and-import)). Reusing an
+   existing name moves that landmark, keeps its favorite category and profiles, and adds the active profile.
 
 ### Tapping a landmark on the map
 Opens a menu with, depending on the mode:
@@ -224,6 +225,7 @@ Opens a menu with, depending on the mode:
   landmark at once, no Stop and Start needed.
 - **Add to favorites** or **Change favorite category**
 - **Remove from favorites** (for favorites)
+- **Profiles… (…)**: the profiles it is in; check one or more
 - **Delete**
 
 ### Favorite categories
@@ -250,18 +252,20 @@ Favorites added before categories existed become ★ Star.
 ---
 
 ## Speed, random speed and GPS drift
-- **Speed**: 1 to 30 km/h, 15 km/h by default. Can change while walking.
-- **Random ±5** (off by default): the pace drifts up to 5 km/h above or below the chosen speed (never below
+Open the speed dialog by tapping the speed line on the panel, or Tools (⚙) › **Speed…**. Changes apply at
+once, also to a walk in progress.
+- **Speed**: 1 to 30 km/h, 15 km/h by default.
+- **Random speed ±5 km/h** (off by default): the pace drifts up to 5 km/h above or below the chosen speed (never below
   1 km/h). A new target pace is picked every 4 to 12 seconds and approached gradually. While walking, the
-  live speed is shown next to the setting, e.g. `(now 13.2)`.
-- **Drift ±2 m** (on by default, routes only): imitates real GPS noise by offsetting the position up to 2 m
+  live speed is shown on the panel's speed line, e.g. `(now 13.2)`.
+- **GPS drift ±2 m on routes** (on by default): imitates real GPS noise by offsetting the position up to 2 m
   to the left or right of the direction of travel. The offset holds for 4 to 6 seconds, then jumps to a new
   one; the position keeps updating at the chosen interval.
 - **Heading**: the reported bearing follows the direction of travel. On a route it looks a few meters ahead,
   so it turns into corners smoothly; on a circle it is the tangent. The red arrow on the map points the same way.
 
 ### GPS update interval
-The ⚙ button under the map-type button sets how often the mocked position is sent: 500, 1000 (default),
+Tools (⚙) › **GPS update interval…** sets how often the mocked position is sent: 500, 1000 (default),
 1500, 2000, 3000 or 5000 ms. A walk in progress switches at once. Speed is unaffected: each update moves by
 speed × the time actually elapsed, so longer intervals just mean bigger steps.
 
@@ -318,9 +322,57 @@ The walk in progress is drawn in red and kept apart from the editor:
 
 ---
 
+## Profiles, export and import
+Routes and landmarks are kept in **profiles**, named collections such as "Default", "Taipei" or "Work".
+- Every route is in one profile; a landmark can be in one or more (landmark menu › **Profiles…**).
+- **Default** always exists. Everything saved before profiles existed is in it.
+- Saved places (circles) and Circle tour centers are not part of profiles; they are always shown.
+
+**Tools › Profiles…** lists the profiles with how many routes and landmarks each has:
+- **Check** a profile to show its routes and landmarks on the map and in the Routes and Landmarks lists;
+  uncheck to hide them. When several are shown, the Routes list says which profile each route is in.
+- **Active** is where new routes and landmarks go. The active profile is always shown.
+- **Delete** removes a whole profile (not Default): its routes are deleted, and its landmarks too unless
+  they are also in another profile, where they stay.
+- **New profile** adds an empty one.
+
+**Tools › Export routes & landmarks…** saves one JSON file. Check one or more profiles (the shown ones are
+checked to start with), tap Export and choose where to save it. The file holds the routes of the checked
+profiles and every landmark in any of them.
+
+**Tools › Import routes & landmarks…** opens such a file and asks where its contents go:
+- **Into a new profile** (named after the file; you can change the name), shown next to your own, or
+- **Into an existing profile**.
+
+Importing never replaces anything. A route whose name is already used in that profile, or a landmark whose
+name is used elsewhere, gets a numbered name such as `Route 1 (2)`. A landmark with the same name at the same
+spot (within 1 m) is the same place: it is simply added to the profile. Broken entries in the file are
+skipped and counted; a file that is not a Mock Walker export is refused with the reason.
+
+The file is plain JSON:
+
+```json
+{
+  "format": "mockwalker",
+  "version": 1,
+  "routes": [
+    { "name": "Morning loop", "endMode": "LOOP", "points": [[25.0330, 121.5654], [25.0340, 121.5660]], "breaks": [] }
+  ],
+  "landmarks": [
+    { "name": "Station", "lat": 25.0478, "lon": 121.5170, "category": "FLAG" }
+  ]
+}
+```
+
+`endMode` is `ONCE`, `PING_PONG`, `LOOP` or `RANDOM`; `category` is optional (`STAR`, `FLOWER`, `MUSHROOM`,
+`HEART`, `CLUB`, `DIAMOND`, `SPADE`, `CLOVER`, `GEM`, `FLAG`); `breaks` lists the waypoints that start a new
+stroke.
+
+---
+
 ## Data storage
-- Places, routes and landmarks are stored as JSON in the app's SharedPreferences, on the phone only; nothing
-  is uploaded.
+- Places, routes, landmarks and profiles are stored as JSON in the app's SharedPreferences, on the phone
+  only; nothing is uploaded unless you export a file and share it yourself.
 - Uninstalling the app or clearing its data deletes them all.
 - The network is used only for map tiles and place search.
 
@@ -371,6 +423,7 @@ lint. Lint and Kotlin warnings fail the build; `./gradlew ktlintFormat` fixes mo
 | `LandmarksDialog` / `FavCategory` | Landmark list and favorite categories |
 | `MapLayers` / `MarkerIcons` / `Geocoder` | Base map and satellite layers, marker drawing, search |
 | `Store` / `Prefs` / `Naming` | Saved data and settings, automatic numbering |
+| `ProfileOps` / `Transfer` | Profile visibility, deletion and merging; the export file format |
 
 ---
 

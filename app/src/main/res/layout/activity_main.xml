@@ -77,7 +77,7 @@
             android:id="@+id/btnSettings"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Settings"
+            android:contentDescription="Tools"
             android:src="@android:drawable/ic_menu_preferences"
             app:fabSize="mini" />
     </LinearLayout>
@@ -523,64 +523,19 @@
                         android:text="Landmarks" />
                 </LinearLayout>
 
-                <LinearLayout
+                <!-- speed, random speed and drift live in a dialog; this line shows them and opens it -->
+                <TextView
+                    android:id="@+id/tvSpeed"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:ellipsize="end"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvSpeed"
-                        android:layout_width="168dp"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:paddingStart="4dp"
-                        android:paddingEnd="4dp"
-                        android:text="15.0 km/h"
-                        android:textSize="13sp" />
-
-                    <com.google.android.material.slider.Slider
-                        android:id="@+id/sliderSpeed"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:stepSize="0.5"
-                        android:value="15"
-                        android:valueFrom="1"
-                        android:valueTo="30" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchRandomSpeed"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:checked="false"
-                        android:minHeight="40dp"
-                        android:paddingStart="4dp"
-                        android:paddingEnd="4dp"
-                        android:text="Random ±5"
-                        android:textSize="13sp" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchGpsDrift"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:layout_weight="1"
-                        android:checked="true"
-                        android:minHeight="40dp"
-                        android:paddingStart="4dp"
-                        android:paddingEnd="4dp"
-                        android:text="Drift ±2 m"
-                        android:textSize="13sp" />
-                </LinearLayout>
+                    android:maxLines="1"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:text="Speed 15.0 km/h ›"
+                    android:textSize="14sp" />
 
                 <TextView
                     android:id="@+id/tvStatus"

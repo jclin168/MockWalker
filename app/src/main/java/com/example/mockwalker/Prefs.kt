@@ -18,6 +18,9 @@ class Prefs(private val sp: SharedPreferences) {
     // new key: random speed now defaults to off, and the old key held the earlier default (on)
     var speedRandom by BoolPref("speed_random_v2", false)
     var gpsDrift by BoolPref("gps_drift", true)
+
+    /** Profile new routes and landmarks go into. */
+    var activeProfile by StringPref("active_profile", DEFAULT_PROFILE)
     var updateIntervalMs by LongPref("update_interval_ms", UpdateInterval.DEFAULT_MS)
     var mapType by EnumPref("map_type", MapType.MAP)
 
