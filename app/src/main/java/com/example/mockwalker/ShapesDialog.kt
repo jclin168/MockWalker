@@ -5,7 +5,6 @@ import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -69,17 +68,28 @@ class ShapesDialog(
 
     /** Replaces the waypoints with a shape centered on the middle of the map; Save stores it as a route. */
     fun show() {
-        val shapes = Shape.values()
-        val group = RadioGroup(activity)
-        shapes.forEachIndexed { i, s ->
-            group.addView(
-                RadioButton(activity).apply {
+        // three rows of two so the choices fit small screens, the circle tour and spiral first
+        val rows = listOf(
+            listOf(Shape.CIRCLE_TOUR, Shape.SPIRAL),
+            listOf(Shape.TRIANGLE, Shape.PENTAGON),
+            listOf(Shape.HEXAGON, Shape.TEXT)
+        )
+        check(rows.flatten().toSet() == Shape.entries.toSet()) { "every shape needs a place in the rows" }
+        val radios = LinkedHashMap<Shape, RadioButton>()
+        val grid = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        rows.forEach { row ->
+            val line = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+            row.forEach { shape ->
+                val rb = RadioButton(activity).apply {
                     id = View.generateViewId()
-                    text = s.label
-                    tag = i
+                    text = shape.label
                 }
-            )
+                radios[shape] = rb
+                line.addView(rb, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            grid.addView(line)
         }
+        var picked = prefs.shape
         val sizeLabel = TextView(activity).apply { setPadding(0, dp(12), 0, 0) }
         val rotationLabel = TextView(activity).apply {
             text = "Rotation (degrees, clockwise)"
@@ -133,8 +143,7 @@ class ShapesDialog(
                 null -> {}
             }
         }
-        group.setOnCheckedChangeListener { g, checkedId ->
-            val picked = shapes[g.findViewById<View>(checkedId).tag as Int]
+        fun onPicked(picked: Shape) {
             val isText = picked == Shape.TEXT
             val sizedVis = if (picked.sized) View.VISIBLE else View.GONE
             listOf(sizeLabel, etSize, rotationLabel, etRotation).forEach { it.visibility = sizedVis }
@@ -149,13 +158,21 @@ class ShapesDialog(
             pitchLabel.visibility = etText.visibility
             etPitch.visibility = etText.visibility
         }
-        val lastShape = shapes.indexOf(prefs.shape)
-        group.check(group.getChildAt(lastShape).id)
+        // the buttons sit in separate rows, so keeping just one checked is done here instead of by a RadioGroup
+        radios.forEach { (shape, rb) ->
+            rb.setOnCheckedChangeListener { _, checked ->
+                if (!checked) return@setOnCheckedChangeListener
+                picked = shape
+                radios.values.filter { it !== rb }.forEach { it.isChecked = false }
+                onPicked(shape)
+            }
+        }
+        radios.getValue(prefs.shape).isChecked = true
 
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
-            addView(group)
+            addView(grid)
             addView(sizeLabel)
             addView(etSize)
             addView(rotationLabel)
@@ -174,7 +191,7 @@ class ShapesDialog(
             )
             .setView(content)
             .setPositiveButton("Create") { _, _ ->
-                val shape = shapes[group.findViewById<View>(group.checkedRadioButtonId).tag as Int]
+                val shape = picked
                 stashSize()
                 prefs.shape = shape
                 prefs.rotationDeg = etRotation.text.toString().trim()

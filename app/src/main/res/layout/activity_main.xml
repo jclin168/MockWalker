@@ -96,14 +96,15 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingStart="10dp"
-            android:paddingTop="4dp"
+            android:paddingTop="2dp"
             android:paddingEnd="10dp"
-            android:paddingBottom="8dp">
+            android:paddingBottom="6dp">
 
-            <!-- header: always visible -->
+            <!-- header: always visible. Fixed sizes throughout the panel so starting, stopping and
+                 changing text never move anything -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="50dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -112,35 +113,44 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="2"
                     android:paddingStart="4dp"
                     android:paddingEnd="4dp"
                     android:text="Tap the map to choose a location"
-                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
 
                 <!-- in the header so it stays reachable with the panel collapsed -->
                 <Button
                     android:id="@+id/btnStart"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_width="112dp"
+                    android:layout_height="48dp"
                     android:layout_marginStart="4dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:minHeight="38dp"
                     android:minWidth="0dp"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="Start" />
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:text="Start"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
 
+                <!-- a solid, finger-sized target: a miss would land on the map and drop a point -->
                 <Button
                     android:id="@+id/btnCollapse"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="6dp"
+                    android:contentDescription="Collapse or expand the panel"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:minHeight="38dp"
                     android:minWidth="0dp"
-                    android:text="▾" />
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:text="▾"
+                    android:textSize="22sp" />
             </LinearLayout>
 
             <!-- collapsible body -->
@@ -521,9 +531,10 @@
 
                     <TextView
                         android:id="@+id/tvSpeed"
-                        android:layout_width="wrap_content"
+                        android:layout_width="168dp"
                         android:layout_height="wrap_content"
-                        android:minWidth="96dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:paddingStart="4dp"
                         android:paddingEnd="4dp"
                         android:text="15.0 km/h"
@@ -575,6 +586,8 @@
                     android:id="@+id/tvStatus"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:lines="2"
                     android:paddingStart="4dp"
                     android:paddingEnd="4dp"
                     android:textSize="12sp" />
