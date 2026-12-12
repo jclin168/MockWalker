@@ -70,7 +70,7 @@ opens the settings page.
 |---|---------|--------------|
 | ① | Search bar | Type a place name (looked up with OpenStreetMap Nominatim) or coordinates such as `25.0330,121.5654`. The map moves there and the current mode acts on it, see [Search](#search). |
 | ② | Locate | Moves the map to the phone's current GPS position and puts a blue dot there. |
-| ③ | Map type | Switches between Map (OpenStreetMap), Satellite (Esri imagery) and Hybrid (imagery with roads and place names). The choice is remembered. |
+| ③ | Map type | Switches between Map (OpenStreetMap), Satellite (Esri imagery) and Hybrid (imagery with roads and place names). The choice is remembered. Below it, **⚙** sets the [GPS update interval](#gps-update-interval). |
 | ④ | Map | Pinch to zoom, drag to pan. What a tap does depends on the mode. Shapes being edited are blue, the walk in progress is red, and the red arrow shows the current position and heading. |
 | ⑤ | Header | On the left, the center coordinates, waypoint count or landmark count. **Start / Stop** starts or stops the walk. **▾ / ▴** collapses or expands the panel; Start/Stop stays reachable when it is collapsed, and the map gets more room. |
 | ⑥ | Mode | **Circle**, **Route** or **Landmark**. |
@@ -169,7 +169,7 @@ Every saved route and place is always drawn on the map in teal, in every mode.
 | Spiral | Radius, rotation | Once |
 | Triangle / Pentagon / Hexagon | Radius, rotation | Loop |
 | Text | Letter height, rotation, text, letter pitch | Once |
-| Circle tour | Circle centers you place on the map (fixed 30 m and 15 m circles) | Loop |
+| Circle tour | Circle centers you place on the map (fixed 40 m and 20 m circles) | Loop |
 
 - Radius or letter height can be 5 to 5000 m. Rotation is in degrees, clockwise; at 0 the first vertex
   points due north, and text reads west to east.
@@ -183,17 +183,17 @@ Every saved route and place is always drawn on the map in teal, in every mode.
 
 **Circle tour** builds one closed, single-stroke loop around circle centers you place by hand:
 1. Shapes › **Circle tour** › Create. The panel switches to **Cancel / Clear / Create tour**.
-2. Tap the map to place circle centers; each shows its 30 m and 15 m circles. Tap a center again to remove
+2. Tap the map to place circle centers; each shows its 40 m and 20 m circles. Tap a center again to remove
    it. Tapping a landmark puts a center exactly on it. **Clear** removes all centers.
 3. Pan and zoom so the centers you want are **visible on the map**; centers outside the view are left out.
 4. Tap **Create tour**. **Cancel** leaves without changing the route.
 
 Circle centers are their own kind of point, separate from landmarks and waypoints, and they are kept for
-next time. Every center in view becomes the center of a 30 m and a 15 m circle. The points are visited
+next time. Every center in view becomes the center of a 40 m and a 20 m circle. The points are visited
 in the order with the shortest total length (the exact best order for up to 8 points, a very good one beyond).
-At each point the walker arrives on the 30 m circle at the spot facing the previous point, walks the whole
-circle round to the spot facing the next point, steps 15 m in, walks the whole 15 m circle, steps back out,
-and heads straight for the next point's 30 m circle. After the last point it walks straight back to the first,
+At each point the walker arrives on the 40 m circle at the spot facing the previous point, walks the whole
+circle round to the spot facing the next point, steps 20 m in, walks the whole 20 m circle, steps back out,
+and heads straight for the next point's 40 m circle. After the last point it walks straight back to the first,
 and the loop repeats. Centers at the same spot count once. The current waypoints are replaced by the loop.
 
 ### Move, cut / paste, rotate
@@ -255,11 +255,17 @@ Favorites added before categories existed become ★ Star.
   live speed is shown next to the setting, e.g. `(now 13.2)`.
 - **Drift ±2 m** (on by default, routes only): imitates real GPS noise by offsetting the position up to 2 m
   to the left or right of the direction of travel. The offset holds for 4 to 6 seconds, then jumps to a new
-  one; the position still updates every second.
+  one; the position keeps updating at the chosen interval.
 - **Heading**: the reported bearing follows the direction of travel. On a route it looks a few meters ahead,
   so it turns into corners smoothly; on a circle it is the tangent. The red arrow on the map points the same way.
 
-All of these settings (speed, radius, both switches, map type and the Shapes dialog) are remembered across launches.
+### GPS update interval
+The ⚙ button under the map-type button sets how often the mocked position is sent: 500, 1000 (default),
+1500, 2000, 3000 or 5000 ms. A walk in progress switches at once. Speed is unaffected: each update moves by
+speed × the time actually elapsed, so longer intervals just mean bigger steps.
+
+All of these settings (speed, radius, both switches, update interval, map type and the Shapes dialog) are
+remembered across launches.
 
 ---
 
@@ -356,7 +362,7 @@ lint. Lint and Kotlin warnings fail the build; `./gradlew ktlintFormat` fixes mo
 | File | Contents |
 |------|----------|
 | `MainActivity` | The screen, map drawing, controls, start and stop |
-| `MockLocationService` | Foreground service that advances every second and sends the mocked position |
+| `MockLocationService` | Foreground service that advances at the chosen interval and sends the mocked position |
 | `RouteDraft` | The route being edited, its breaks, the clipboard, a pending move or paste |
 | `RoutePath` / `AreaWalker` / `Motion` | Sampling along a route, random walks inside an area, random speed and GPS drift |
 | `ShapeGen` / `ShapesDialog` | Spiral, polygon and text routes and their dialog |
@@ -368,7 +374,8 @@ lint. Lint and Kotlin warnings fail the build; `./gradlew ktlintFormat` fixes mo
 ---
 
 ## How it works
-`MockLocationService` is a foreground service. Every second it advances by speed × elapsed time:
+`MockLocationService` is a foreground service. At each update (every second by default, see
+[GPS update interval](#gps-update-interval)) it advances by speed × elapsed time:
 - On a circle the angle grows by speed ÷ radius × dt.
 - On a route it moves that distance along the polyline.
 - In Random mode `AreaWalker` moves inside the area and bounces off its edge.

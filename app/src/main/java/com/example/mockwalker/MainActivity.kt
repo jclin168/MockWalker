@@ -288,7 +288,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** While placing centers: each center as a dot with its 30 m and 15 m circles. */
+    /** While placing centers: each center as a dot with its 40 m and 20 m circles. */
     private fun redrawTourCenters() {
         tourOverlays.forEach { b.map.overlays.remove(it) }
         tourOverlays.clear()
@@ -520,6 +520,29 @@ class MainActivity : AppCompatActivity() {
     private fun applyMapType(type: MapType) {
         prefs.mapType = type
         layers.apply(type)
+    }
+
+    /** How often the mocked position is sent; a running walk switches at once. */
+    private fun showSettings() {
+        val options = MockLocationService.INTERVALS_MS
+        val current = options.indexOf(prefs.updateIntervalMs).let {
+            if (it >= 0) it else options.indexOf(MockLocationService.DEFAULT_INTERVAL_MS)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("GPS update interval")
+            .setSingleChoiceItems(options.map { "$it ms" }.toTypedArray(), current) { d, i ->
+                prefs.updateIntervalMs = options[i]
+                if (running) {
+                    startService(
+                        Intent(this, MockLocationService::class.java)
+                            .setAction(MockLocationService.ACTION_UPDATE)
+                            .putExtra(MockLocationService.EXTRA_INTERVAL_MS, options[i])
+                    )
+                }
+                d.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showMapTypes() {
@@ -823,6 +846,7 @@ class MainActivity : AppCompatActivity() {
         b.btnTourClear.setOnClickListener { clearTourCenters() }
         b.btnMyLocation.setOnClickListener { goToMyLocation() }
         b.btnMapType.setOnClickListener { showMapTypes() }
+        b.btnSettings.setOnClickListener { showSettings() }
 
         setMode(Mode.CIRCLE)
         onParamsChanged()
@@ -965,6 +989,7 @@ class MainActivity : AppCompatActivity() {
             .putExtra(MockLocationService.EXTRA_SPEED_KPH, speedKph())
             .putExtra(MockLocationService.EXTRA_SPEED_RANDOM, speedRandom())
             .putExtra(MockLocationService.EXTRA_GPS_DRIFT, gpsDrift())
+            .putExtra(MockLocationService.EXTRA_INTERVAL_MS, prefs.updateIntervalMs)
 
         when (mode) {
             Mode.CIRCLE -> {

@@ -22,7 +22,7 @@ enum class Shape(val label: String) {
     HEXAGON("Hexagon"),
     TEXT("Text"),
 
-    /** 30 m and 15 m circles around circle centers placed by hand, joined into the shortest loop. */
+    /** 40 m and 20 m circles around circle centers placed by hand, joined into the shortest loop. */
     CIRCLE_TOUR("Circle tour");
 
     /** Polygons and the circle tour close on themselves; spiral and text read best walked once. */
@@ -87,7 +87,7 @@ class ShapesDialog(
         }
         val tourNote = TextView(activity).apply {
             text = "Next, tap the map to place circle centers (tap one again to remove it), then tap " +
-                "Create tour. Each center in view gets a 30 m and a 15 m circle; all are joined by the " +
+                "Create tour. Each center in view gets a 40 m and a 20 m circle; all are joined by the " +
                 "shortest connections into one loop."
             setPadding(0, dp(12), 0, 0)
         }

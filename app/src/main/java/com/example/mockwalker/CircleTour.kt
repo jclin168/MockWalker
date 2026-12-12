@@ -18,8 +18,8 @@ import org.osmdroid.util.GeoPoint
  * last center back to the first is the straight line RoutePath adds.
  */
 object CircleTour {
-    const val OUTER_M = 30.0
-    const val INNER_M = 15.0
+    const val OUTER_M = 40.0
+    const val INNER_M = 20.0
 
     /** Consecutive waypoints on a circle are at least this far apart, in a straight line. */
     private const val SPACING_M = ShapeGen.MIN_SPACING_M

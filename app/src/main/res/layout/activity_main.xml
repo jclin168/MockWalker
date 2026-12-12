@@ -72,6 +72,14 @@
             android:contentDescription="Map type"
             android:src="@android:drawable/ic_menu_mapmode"
             app:fabSize="mini" />
+
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/btnSettings"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="Settings"
+            android:src="@android:drawable/ic_menu_preferences"
+            app:fabSize="mini" />
     </LinearLayout>
 
     <com.google.android.material.card.MaterialCardView

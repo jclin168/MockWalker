@@ -32,7 +32,7 @@ class CircleTourTest {
     private fun assertCirclesCovered(c: GeoPoint, path: List<GeoPoint>) {
         for (r in listOf(CircleTour.OUTER_M, CircleTour.INNER_M)) {
             val on = path.filter { kotlin.math.abs(dist(c, it) - r) < 0.05 }
-            // a 15 m circle at 5 m spacing has 18 points, one every 20°
+            // at 5 m spacing the inner circle has a point about every 14°
             assertTrue("circle $r m around $c: gap ${largestGapDeg(c, on)}°", largestGapDeg(c, on) < 25.0)
         }
     }
@@ -43,9 +43,10 @@ class CircleTourTest {
         assertCirclesCovered(origin, path)
         assertEquals(0.0, dist(path.first(), path.last()), 0.01)
         // outer and inner circle plus the step in and out, polygon chords a little shorter than arcs
-        val ideal = 2 * PI * 30 + 2 * PI * 15 + 2 * 15
+        val ideal =
+            2 * PI * CircleTour.OUTER_M + 2 * PI * CircleTour.INNER_M + 2 * (CircleTour.OUTER_M - CircleTour.INNER_M)
         assertEquals(ideal, pathLength(path), ideal * 0.01)
-        path.forEach { assertTrue(dist(origin, it) <= 30.0 + 1e-6) }
+        path.forEach { assertTrue(dist(origin, it) <= CircleTour.OUTER_M + 1e-6) }
     }
 
     @Test
@@ -55,10 +56,11 @@ class CircleTourTest {
         val path = CircleTour.build(listOf(origin, other))
         assertCirclesCovered(origin, path)
         assertCirclesCovered(other, path)
-        val legs = path.zipWithNext { a, b -> dist(a, b) }.filter { it > 20 }
+        // longer than the step between the circles: only the leg from one center to the other
+        val legs = path.zipWithNext { a, b -> dist(a, b) }.filter { it > CircleTour.OUTER_M - CircleTour.INNER_M + 1 }
         assertEquals(1, legs.size) // the second leg back is the LOOP closing segment
-        assertEquals(200.0 - 2 * 30.0, legs.single(), 0.01)
-        assertEquals(200.0 - 2 * 30.0, dist(path.last(), path.first()), 0.01)
+        assertEquals(200.0 - 2 * CircleTour.OUTER_M, legs.single(), 0.01)
+        assertEquals(200.0 - 2 * CircleTour.OUTER_M, dist(path.last(), path.first()), 0.01)
     }
 
     @Test
@@ -87,7 +89,10 @@ class CircleTourTest {
             val path = CircleTour.build(centers)
             centers.forEach { assertCirclesCovered(it, path) }
             // consecutive waypoints on a circle stay close; only legs between centers are long
-            val longSteps = path.zipWithNext { a, b -> dist(a, b) }.count { it > CircleTour.INNER_M + 0.01 }
+            val longSteps = path.zipWithNext { a, b -> dist(a, b) }.count {
+                it >
+                    CircleTour.OUTER_M - CircleTour.INNER_M + 0.01
+            }
             assertTrue("$longSteps long steps for $n centers", longSteps <= n - 1)
         }
     }

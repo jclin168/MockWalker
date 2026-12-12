@@ -20,6 +20,7 @@ class PrefsTest {
         assertEquals("", p.text)
         assertEquals("", p.pitchM)
         assertEquals(MapType.MAP, p.mapType)
+        assertEquals(1000L, p.updateIntervalMs)
     }
 
     @Test
