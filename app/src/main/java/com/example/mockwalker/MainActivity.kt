@@ -1218,6 +1218,8 @@ class MainActivity : AppCompatActivity() {
                 "Set as center" to {
                     deselect()
                     selectCenter(gp)
+                    // while walking, move the walk there at once instead of needing Stop and Start
+                    if (running) startMock()
                 }
             )
             Mode.ROUTE -> actions.add(

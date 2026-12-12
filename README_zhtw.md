@@ -198,7 +198,7 @@
 
 ### 點地圖上的地標
 會跳出選單，依模式提供：
-- **Set as center**（Circle 模式）／**Add waypoint**（Route 模式）
+- **Set as center**（Circle 模式）／**Add waypoint**（Route 模式）。走路中按 Set as center，會立刻把模擬位置移到該地標，繞著它走，不用先 Stop 再 Start。
 - **Add to favorites** 或 **Change favorite category**
 - **Remove from favorites**（已是 favorite 時）
 - **Delete**

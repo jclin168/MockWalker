@@ -161,7 +161,14 @@ class MockLocationService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                if (!active) start()
+                if (!active) {
+                    start()
+                } else {
+                    // a new walk while walking (e.g. a new circle center): jump there now, not at the next update
+                    MockState.arrived.value = false
+                    handler.removeCallbacks(ticker)
+                    handler.post(ticker)
+                }
                 publishWalk()
                 updateNotification()
             }

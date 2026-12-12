@@ -220,7 +220,8 @@ center, a waypoint, or the target of a move or paste.
 
 ### Tapping a landmark on the map
 Opens a menu with, depending on the mode:
-- **Set as center** (Circle) / **Add waypoint** (Route)
+- **Set as center** (Circle) / **Add waypoint** (Route). While walking, Set as center moves the walk to that
+  landmark at once, no Stop and Start needed.
 - **Add to favorites** or **Change favorite category**
 - **Remove from favorites** (for favorites)
 - **Delete**
