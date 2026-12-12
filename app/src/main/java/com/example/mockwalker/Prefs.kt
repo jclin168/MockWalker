@@ -18,7 +18,7 @@ class Prefs(private val sp: SharedPreferences) {
     // new key: random speed now defaults to off, and the old key held the earlier default (on)
     var speedRandom by BoolPref("speed_random_v2", false)
     var gpsDrift by BoolPref("gps_drift", true)
-    var updateIntervalMs by LongPref("update_interval_ms", 1000L)
+    var updateIntervalMs by LongPref("update_interval_ms", UpdateInterval.DEFAULT_MS)
     var mapType by EnumPref("map_type", MapType.MAP)
 
     // ----- shapes & text dialog -----

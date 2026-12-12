@@ -24,6 +24,13 @@ class PrefsTest {
     }
 
     @Test
+    fun updateIntervalSurvivesANewInstance() {
+        val sp = MemoryPrefs()
+        Prefs(sp).updateIntervalMs = 2000L
+        assertEquals(2000L, Prefs(sp).updateIntervalMs)
+    }
+
+    @Test
     fun mapTypeSurvivesAndReadsValuesWrittenAsStrings() {
         val sp = MemoryPrefs()
         Prefs(sp).mapType = MapType.HYBRID

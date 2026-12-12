@@ -241,14 +241,7 @@ class MainActivity : AppCompatActivity() {
 
     /** A tap on a center removes it; anywhere else adds one (on a landmark, exactly there). */
     private fun onTourTap(p: GeoPoint) {
-        val proj = b.map.projection
-        val tap = proj.toPixels(p, null)
-        val hit = tourCenters.indices
-            .map { i -> i to proj.toPixels(tourCenters[i], null) }
-            .map { (i, pt) -> i to hypot((pt.x - tap.x).toDouble(), (pt.y - tap.y).toDouble()) }
-            .filter { it.second <= dp(16) }
-            .minByOrNull { it.second }
-            ?.first
+        val hit = HitTest.nearest(px(p), tourCenters.map(::px), dp(16).toDouble())
         if (hit != null) {
             tourCenters.removeAt(hit)
         } else {
@@ -352,38 +345,15 @@ class MainActivity : AppCompatActivity() {
 
     /** The saved route or place drawn under [p] (within a finger's width of its line), nearest first. */
     private fun savedAt(p: GeoPoint): Any? {
-        val proj = b.map.projection
-        val tap = proj.toPixels(p, null)
-        val tol = dp(16).toDouble()
-        fun px(g: GeoPoint) = proj.toPixels(g, null).let { it.x.toDouble() to it.y.toDouble() }
-        fun segDist(a: Pair<Double, Double>, c: Pair<Double, Double>): Double {
-            val dx = c.first - a.first
-            val dy = c.second - a.second
-            val len2 = dx * dx + dy * dy
-            val t = if (len2 ==
-                0.0
-            ) {
-                0.0
-            } else {
-                (((tap.x - a.first) * dx + (tap.y - a.second) * dy) / len2).coerceIn(0.0, 1.0)
-            }
-            return hypot(a.first + t * dx - tap.x, a.second + t * dy - tap.y)
-        }
+        val tap = px(p)
         var best: Any? = null
-        var bestD = tol
+        var bestD = dp(16).toDouble()
         val sel = selection
         for (r in savedRoutes) {
             if (sel is Selection.Route && sel.name == r.name) continue
             val strokes = RoutePath(r.points, r.endMode, r.breaks).strokes.ifEmpty { listOf(r.points) }
             for (stroke in strokes) {
-                val pts = stroke.map(::px)
-                val d = if (pts.size ==
-                    1
-                ) {
-                    segDist(pts[0], pts[0])
-                } else {
-                    pts.zipWithNext(::segDist).minOrNull() ?: continue
-                }
+                val d = HitTest.toPolyline(tap, stroke.map(::px)) ?: continue
                 if (d < bestD) {
                     best = r
                     bestD = d
@@ -396,9 +366,7 @@ class MainActivity : AppCompatActivity() {
             val edge = GeoMath.destination(pl.lat, pl.lon, PI / 2, pl.radiusM.toDouble()).let {
                 px(GeoPoint(it.first, it.second))
             }
-            val rPx = hypot(edge.first - c.first, edge.second - c.second)
-            val fromCenter = hypot(tap.x - c.first, tap.y - c.second)
-            val d = minOf(abs(fromCenter - rPx), fromCenter)
+            val d = HitTest.toCircle(tap, c, HitTest.distance(c, edge))
             if (d < bestD) {
                 best = pl
                 bestD = d
@@ -406,6 +374,11 @@ class MainActivity : AppCompatActivity() {
         }
         return best
     }
+
+    /** Where [g] is on screen. */
+    private fun px(
+        g: GeoPoint
+    ) = b.map.projection.toPixels(g, null).let { HitTest.Px(it.x.toDouble(), it.y.toDouble()) }
 
     /** Picks a saved route or place: it is highlighted, edits save to it, and Start walks it. */
     private fun select(item: Any, zoom: Boolean) {
@@ -490,17 +463,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The draft waypoint under [p], nearest first. */
-    private fun waypointAt(p: GeoPoint): Int? {
-        val proj = b.map.projection
-        val tap = proj.toPixels(p, null)
-        return draft.points.indices
-            .map { i -> i to proj.toPixels(draft.points[i], null) }
-            .map { (i, pt) -> i to hypot((pt.x - tap.x).toDouble(), (pt.y - tap.y).toDouble()) }
-            // about the drawn dot (18 dp): wider would swallow the taps meant to add a point next to it
-            .filter { it.second <= dp(10) }
-            .minByOrNull { it.second }
-            ?.first
-    }
+    private fun waypointAt(p: GeoPoint): Int? =
+        // about the drawn dot (18 dp): wider would swallow the taps meant to add a point next to it
+        HitTest.nearest(px(p), draft.points.map(::px), dp(10).toDouble())
 
     private fun showWaypoint(i: Int) {
         MaterialAlertDialogBuilder(this)
@@ -524,10 +489,8 @@ class MainActivity : AppCompatActivity() {
 
     /** How often the mocked position is sent; a running walk switches at once. */
     private fun showSettings() {
-        val options = MockLocationService.INTERVALS_MS
-        val current = options.indexOf(prefs.updateIntervalMs).let {
-            if (it >= 0) it else options.indexOf(MockLocationService.DEFAULT_INTERVAL_MS)
-        }
+        val options = UpdateInterval.OPTIONS_MS
+        val current = options.indexOf(UpdateInterval.sanitize(prefs.updateIntervalMs))
         MaterialAlertDialogBuilder(this)
             .setTitle("GPS update interval")
             .setSingleChoiceItems(options.map { "$it ms" }.toTypedArray(), current) { d, i ->
@@ -610,7 +573,9 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
-    private fun onMapTap(p: GeoPoint) {
+    /** What a single tap on the map does, by mode and state (internal so flow tests can tap). */
+    @androidx.annotation.VisibleForTesting
+    internal fun onMapTap(p: GeoPoint) {
         if (pickingTour) {
             onTourTap(p)
             return
@@ -989,7 +954,7 @@ class MainActivity : AppCompatActivity() {
             .putExtra(MockLocationService.EXTRA_SPEED_KPH, speedKph())
             .putExtra(MockLocationService.EXTRA_SPEED_RANDOM, speedRandom())
             .putExtra(MockLocationService.EXTRA_GPS_DRIFT, gpsDrift())
-            .putExtra(MockLocationService.EXTRA_INTERVAL_MS, prefs.updateIntervalMs)
+            .putExtra(MockLocationService.EXTRA_INTERVAL_MS, UpdateInterval.sanitize(prefs.updateIntervalMs))
 
         when (mode) {
             Mode.CIRCLE -> {

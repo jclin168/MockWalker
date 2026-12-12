@@ -78,9 +78,6 @@ class MockLocationService : Service() {
         private const val CHANNEL_ID = "mock_walk"
         private const val NOTIF_ID = 1
 
-        /** Allowed GPS update intervals. */
-        val INTERVALS_MS = listOf(500L, 1000L, 1500L, 2000L, 3000L, 5000L)
-        const val DEFAULT_INTERVAL_MS = 1000L
         private const val MIN_SPEED_KPH = 1.0 // random speed never drops below this
         private const val HEADING_LOOKAHEAD_M = 3.0
         const val GPS_DRIFT_MAX_M = 2.0 // a route walk stays within this distance either side of the line
@@ -97,7 +94,7 @@ class MockLocationService : Service() {
     private var centerLon = 0.0
     private var radiusM = 30.0
     private var speedKph = 15.0
-    private var intervalMs = DEFAULT_INTERVAL_MS // between position updates; motion uses real elapsed time
+    private var intervalMs = UpdateInterval.DEFAULT_MS // between position updates; motion uses real elapsed time
     private var speedRandom = false
     private val speedJitter = RandomDrift(maxOffset = 5.0, ratePerSec = 0.8)
     private var gpsDrift = false
@@ -208,7 +205,7 @@ class MockLocationService : Service() {
         speedKph = intent.getDoubleExtra(EXTRA_SPEED_KPH, speedKph).coerceAtLeast(0.0)
         speedRandom = intent.getBooleanExtra(EXTRA_SPEED_RANDOM, speedRandom)
         gpsDrift = intent.getBooleanExtra(EXTRA_GPS_DRIFT, gpsDrift)
-        val interval = intent.getLongExtra(EXTRA_INTERVAL_MS, intervalMs).takeIf { it in INTERVALS_MS } ?: intervalMs
+        val interval = UpdateInterval.sanitize(intent.getLongExtra(EXTRA_INTERVAL_MS, intervalMs), intervalMs)
         if (interval != intervalMs) {
             intervalMs = interval
             // apply at once instead of after the update already scheduled at the old interval
