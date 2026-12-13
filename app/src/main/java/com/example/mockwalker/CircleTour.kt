@@ -8,18 +8,38 @@ import kotlin.math.max
 import org.osmdroid.util.GeoPoint
 
 /**
- * One closed, single-stroke path that walks two circles around each of several centers.
+ * One closed, single-stroke path that walks a set of concentric circles ([Rings]) around each of
+ * several centers.
  *
  * Centers are visited in the order with the shortest total length (exact for a few centers,
- * nearest neighbor plus 2-opt beyond that). At each center the walker arrives on the outer circle
- * at the point facing the previous center, walks the whole outer circle and on to the point facing
- * the next center, steps straight in to the inner circle, walks it all the way round, steps back
- * out, and heads straight for the next center. Walked with [EndMode.LOOP], the closing leg from the
+ * nearest neighbor plus 2-opt beyond that). At each center the walker arrives on the innermost circle
+ * at the point facing the previous center, walks it all the way round, steps straight out to each
+ * larger circle in turn and walks it round too; the outermost it walks on to the point facing the next
+ * center, and heads straight for that center's innermost circle. Walked with [EndMode.LOOP], the closing leg from the
  * last center back to the first is the straight line RoutePath adds.
  */
 object CircleTour {
-    const val OUTER_M = 40.0
-    const val INNER_M = 20.0
+    /**
+     * [count] circles around each center: the innermost of radius [innerM], each next one [spacingM]
+     * further out.
+     */
+    data class Rings(val innerM: Double = 15.0, val count: Int = 2, val spacingM: Double = 20.0) {
+        init {
+            require(innerM > 0 && count >= 1 && (count == 1 || spacingM > 0)) { "bad rings $this" }
+        }
+
+        val outerM get() = innerM + (count - 1) * spacingM
+
+        /** Outermost first (they are walked innermost first). */
+        val radii get() = List(count) { innerM + (count - 1 - it) * spacingM }
+
+        companion object {
+            val DEFAULT = Rings()
+            const val MAX_COUNT = 10
+            val INNER_RANGE = 1.0..1000.0
+            val SPACING_RANGE = 1.0..1000.0
+        }
+    }
 
     /** Consecutive waypoints on a circle are at least this far apart, in a straight line. */
     private const val SPACING_M = ShapeGen.MIN_SPACING_M
@@ -27,8 +47,7 @@ object CircleTour {
     /** Up to this many centers the order is found by trying every one. */
     private const val EXACT_LIMIT = 8
 
-    fun build(centers: List<GeoPoint>, outerM: Double = OUTER_M, innerM: Double = INNER_M): List<GeoPoint> {
-        require(innerM > 0 && outerM > innerM) { "need 0 < inner < outer" }
+    fun build(centers: List<GeoPoint>, rings: Rings = Rings.DEFAULT): List<GeoPoint> {
         val unique = dedupe(centers)
         if (unique.isEmpty()) return emptyList()
         val order = shortestLoop(unique)
@@ -40,7 +59,7 @@ object CircleTour {
             // facing the neighbors; a lone center enters and leaves due north
             val inAngle = if (prev == c) 0.0 else bearing(c, prev)
             val outAngle = if (next == c) 0.0 else bearing(c, next)
-            visit(out, c, inAngle, outAngle, outerM, innerM)
+            visit(out, c, inAngle, outAngle, rings.radii)
         }
         return out
     }
@@ -56,23 +75,14 @@ object CircleTour {
     fun loopLength(order: List<Int>, points: List<GeoPoint>): Double =
         order.indices.sumOf { dist(points[order[it]], points[order[(it + 1) % order.size]]) }
 
-    /** Walks both circles around [c], entering at bearing [inA] and leaving at [outA] (radians). */
-    private fun visit(
-        out: MutableList<GeoPoint>,
-        c: GeoPoint,
-        inA: Double,
-        outA: Double,
-        outerM: Double,
-        innerM: Double
-    ) {
-        // outer: from the arrival point, head the short way toward the departure point and keep
-        // going for a full turn plus that short arc, so the whole circle is walked and it ends facing next
+    /** Walks every circle of [radii] (outermost first) around [c], innermost first, entering at bearing [inA] and leaving at [outA] (radians). */
+    private fun visit(out: MutableList<GeoPoint>, c: GeoPoint, inA: Double, outA: Double, radii: List<Double>) {
+        // the smaller circles all the way round from the arrival point, stepping outward between them;
+        // the outer one from there the short way toward the departure point, plus a full turn
         val short = wrap(outA - inA)
         val dir = if (short >= 0) 1.0 else -1.0
-        arc(out, c, outerM, inA, dir * (2 * PI + abs(short)))
-        // in, round the inner circle, and back out at the departure point
-        arc(out, c, innerM, outA, dir * 2 * PI)
-        out.add(at(c, outA, outerM))
+        radii.drop(1).reversed().forEach { r -> arc(out, c, r, inA, dir * 2 * PI) }
+        arc(out, c, radii.first(), inA, dir * (2 * PI + abs(short)))
     }
 
     /**

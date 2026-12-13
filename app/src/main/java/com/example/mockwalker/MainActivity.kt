@@ -16,10 +16,12 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.RadioButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,6 +65,13 @@ private val SELECTED_COLOR = Color.rgb(255, 143, 0) // the saved route or place 
 /** Taps within this distance of a selected route's waypoints add a point; farther ones deselect it. */
 private const val ADD_POINT_RADIUS_M = 30.0
 
+// the speed slider's range, also used to snap a stored speed onto it
+private const val SPEED_MIN = 1f
+private const val SPEED_MAX = 30f
+private const val SPEED_STEP = 0.5f
+
+private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
+
 class MainActivity : AppCompatActivity() {
 
     private enum class Mode { CIRCLE, ROUTE, LANDMARK }
@@ -99,7 +108,7 @@ class MainActivity : AppCompatActivity() {
     private sealed interface Selection {
         val name: String
 
-        data class Route(override val name: String) : Selection
+        data class Route(override val name: String, val profile: String) : Selection
 
         data class Place(override val name: String) : Selection
     }
@@ -110,7 +119,12 @@ class MainActivity : AppCompatActivity() {
     private var pickingTour = false
     private val tourCenters = mutableListOf<GeoPoint>()
     private val tourOverlays = mutableListOf<org.osmdroid.views.overlay.Overlay>()
-    private var savedRoutes = listOf<SavedRoute>()
+    private var savedRoutes = listOf<SavedRoute>() // in visible profiles
+    private var profiles = listOf<Profile>()
+
+    private fun visibleProfiles() = profiles.filter { it.visible }.map { it.name }.toSet()
+
+    private fun Selection.Route.isRoute(r: SavedRoute) = name == r.name && profile == r.profile
     private var savedPlaces = listOf<SavedPlace>()
     private val savedOverlays = mutableListOf<org.osmdroid.views.overlay.Overlay>()
     private val routeLines = mutableListOf<Polyline>() // one per stroke, drawn where `polyline` sits
@@ -257,7 +271,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createTour() {
-        val pts = CircleTour.build(tourCentersInView())
+        val pts = CircleTour.build(tourCentersInView(), prefs.tourRings)
         if (pts.size < 2) {
             toast("Tap the map to place circle centers first, or pan and zoom so they show")
             return
@@ -281,14 +295,15 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** While placing centers: each center as a dot with its 40 m and 20 m circles. */
+    /** While placing centers: each center as a dot with its circles. */
     private fun redrawTourCenters() {
         tourOverlays.forEach { b.map.overlays.remove(it) }
         tourOverlays.clear()
         if (!pickingTour || mode != Mode.ROUTE) return
         val ringColor = Color.argb(200, 216, 27, 96)
+        val radii = prefs.tourRings.radii
         val rings = tourCenters.flatMap { c ->
-            listOf(CircleTour.OUTER_M, CircleTour.INNER_M).map { r ->
+            radii.map { r ->
                 Polygon().apply {
                     fillPaint.color = Color.TRANSPARENT
                     outlinePaint.color = ringColor
@@ -316,7 +331,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Draws every saved route and place except the selected one, which the editor shows highlighted. */
     private fun reloadSaved() {
-        savedRoutes = store.routes()
+        profiles = store.profiles()
+        savedRoutes = ProfileOps.visibleRoutes(store.routes(), visibleProfiles())
         savedPlaces = store.places()
         savedOverlays.forEach { b.map.overlays.remove(it) }
         savedOverlays.clear()
@@ -329,7 +345,7 @@ class MainActivity : AppCompatActivity() {
                 points = GeoMath.circlePoints(pl.lat, pl.lon, pl.radiusM.toDouble())
             }
         }
-        savedRoutes.filterNot { sel is Selection.Route && sel.name == it.name }.forEach { r ->
+        savedRoutes.filterNot { sel is Selection.Route && sel.isRoute(it) }.forEach { r ->
             RoutePath(r.points, r.endMode, r.breaks).strokes.forEach { stroke ->
                 savedOverlays += Polyline().apply {
                     outlinePaint.color = SAVED_COLOR
@@ -350,7 +366,7 @@ class MainActivity : AppCompatActivity() {
         var bestD = dp(16).toDouble()
         val sel = selection
         for (r in savedRoutes) {
-            if (sel is Selection.Route && sel.name == r.name) continue
+            if (sel is Selection.Route && sel.isRoute(r)) continue
             val strokes = RoutePath(r.points, r.endMode, r.breaks).strokes.ifEmpty { listOf(r.points) }
             for (stroke in strokes) {
                 val d = HitTest.toPolyline(tap, stroke.map(::px)) ?: continue
@@ -403,7 +419,7 @@ class MainActivity : AppCompatActivity() {
                 b.modeGroup.check(R.id.btnModeRoute)
                 checkEndMode(item.endMode)
                 draft.replace(item.points, item.breaks, item.name)
-                selection = Selection.Route(item.name)
+                selection = Selection.Route(item.name, item.profile)
                 reloadSaved()
                 refreshAll()
                 if (zoom) zoomToPoints(item.points)
@@ -451,14 +467,14 @@ class MainActivity : AppCompatActivity() {
         when (val s = selection) {
             // an emptied route keeps its last points; deleting a route is done from the Routes list
             is Selection.Route -> if (draft.points.isNotEmpty()) {
-                store.upsertRoute(SavedRoute(s.name, draft.points.toList(), endMode(), draft.breaks.toSet()))
+                store.upsertRoute(SavedRoute(s.name, draft.points.toList(), endMode(), draft.breaks.toSet(), s.profile))
             }
             is Selection.Place -> center?.let {
                 store.upsertPlace(SavedPlace(s.name, it.latitude, it.longitude, radiusM().roundToInt()))
             }
             null -> return
         }
-        savedRoutes = store.routes()
+        savedRoutes = ProfileOps.visibleRoutes(store.routes(), visibleProfiles())
         savedPlaces = store.places()
     }
 
@@ -485,6 +501,345 @@ class MainActivity : AppCompatActivity() {
     private fun applyMapType(type: MapType) {
         prefs.mapType = type
         layers.apply(type)
+    }
+
+    /** The tools menu: walking speed, profiles, export and import, update interval. */
+    private fun showTools() {
+        val tools = listOf<Pair<String, () -> Unit>>(
+            "Speed…" to ::showSpeed,
+            "Profiles…" to ::showProfiles,
+            "Export routes & landmarks…" to ::startExport,
+            "Import routes & landmarks…" to ::startImport,
+            "GPS update interval…" to ::showSettings
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Tools")
+            .setItems(tools.map { it.first }.toTypedArray()) { _, i -> tools[i].second() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    // ---------- profiles ----------
+
+    /** The profile new routes and landmarks go into; falls back to Default if it is gone. */
+    private fun activeProfile(): String =
+        prefs.activeProfile.takeIf { a -> store.profiles().any { it.name == a } } ?: DEFAULT_PROFILE
+
+    /** After profiles change: redraw what is visible and let go of a selection that is no longer shown. */
+    private fun profilesChanged() {
+        val sel = selection
+        profiles = store.profiles()
+        if (sel is Selection.Route && (sel.profile !in visibleProfiles() || store.routes().none { sel.isRoute(it) })) {
+            deselect()
+        }
+        reloadSaved()
+        reloadLandmarks()
+        refreshAll()
+    }
+
+    private fun setProfileVisible(name: String, visible: Boolean) {
+        store.saveProfiles(store.profiles().map { if (it.name == name) it.copy(visible = visible) else it })
+        profilesChanged()
+    }
+
+    /** Lists profiles: check to show, Active for new items, delete; plus New profile. Changes apply at once. */
+    private fun showProfiles() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), 0)
+        }
+        fun fill() {
+            box.removeAllViews()
+            val routes = store.routes()
+            val marks = store.landmarks()
+            val active = activeProfile()
+            store.profiles().forEach { pr ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                }
+                val nRoutes = routes.count { it.profile == pr.name }
+                val nMarks = marks.count { pr.name in it.profiles }
+                row.addView(
+                    CheckBox(this).apply {
+                        text = "${pr.name}\n$nRoutes routes, $nMarks landmarks"
+                        isChecked = pr.visible
+                        setOnCheckedChangeListener { box, on ->
+                            if (!on && pr.name == activeProfile()) {
+                                // new items go into the active profile, so it must stay shown: hand Active on
+                                val other = store.profiles().firstOrNull { it.visible && it.name != pr.name }
+                                if (other == null) {
+                                    toast("Show another profile first: new items go into the one shown")
+                                    box.isChecked = true
+                                    return@setOnCheckedChangeListener
+                                }
+                                prefs.activeProfile = other.name
+                                toast("New items now go into ${other.name}")
+                            }
+                            setProfileVisible(pr.name, on)
+                            box.post { fill() }
+                        }
+                    },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                )
+                row.addView(
+                    RadioButton(this).apply {
+                        text = "Active"
+                        isChecked = pr.name == active
+                        setOnClickListener {
+                            prefs.activeProfile = pr.name
+                            // new items must be seen, so the active profile is shown
+                            store.saveProfiles(
+                                store.profiles().map {
+                                    if (it.name ==
+                                        pr.name
+                                    ) {
+                                        it.copy(visible = true)
+                                    } else {
+                                        it
+                                    }
+                                }
+                            )
+                            profilesChanged()
+                            fill()
+                        }
+                    }
+                )
+                row.addView(
+                    com.google.android.material.button.MaterialButton(
+                        this,
+                        null,
+                        com.google.android.material.R.attr.borderlessButtonStyle
+                    ).apply {
+                        text = "Delete"
+                        isEnabled = pr.name != DEFAULT_PROFILE
+                        setOnClickListener { confirmDeleteProfile(pr.name) { fill() } }
+                    }
+                )
+                box.addView(row)
+            }
+        }
+        fill()
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle("Profiles")
+            .setMessage(
+                "Checked profiles are shown on the map and in the lists. New routes and landmarks go into the Active one."
+            )
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("New profile", null) // wired below so the dialog stays open
+            .setNegativeButton("Close", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val taken = store.profiles().map { it.name }
+                promptName("New profile", ProfileOps.uniqueName("Profile", taken)) { name ->
+                    store.saveProfiles(store.profiles() + Profile(ProfileOps.uniqueName(name, taken)))
+                    profilesChanged()
+                    fill()
+                }
+            }
+        }
+        dlg.show()
+    }
+
+    private fun confirmDeleteProfile(name: String, then: () -> Unit) {
+        val routes = store.routes()
+        val marks = store.landmarks()
+        val nRoutes = routes.count { it.profile == name }
+        val only = marks.count { it.profiles == setOf(name) }
+        val shared = marks.count { name in it.profiles } - only
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Delete profile \"$name\"?")
+            .setMessage(
+                "Deletes its $nRoutes routes and the $only landmarks that are only in it. " +
+                    "$shared landmarks also in other profiles stay there."
+            )
+            .setPositiveButton("Delete") { _, _ ->
+                val (r, l) = ProfileOps.deleteProfile(name, routes, marks)
+                store.saveRoutes(r)
+                store.saveLandmarks(l)
+                store.saveProfiles(store.profiles().filterNot { it.name == name })
+                if (prefs.activeProfile == name) prefs.activeProfile = DEFAULT_PROFILE
+                profilesChanged()
+                then()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Which profiles a landmark is in: at least one. */
+    private fun pickLandmarkProfiles(l: SavedLandmark) {
+        val names = store.profiles().map { it.name }
+        val checked = BooleanArray(names.size) { names[it] in l.profiles }
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle("Profiles for \"${l.name}\"")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { d, i, on ->
+                checked[i] = on
+                (d as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = checked.any { it }
+            }
+            .setPositiveButton("OK") { _, _ ->
+                val chosen = names.filterIndexed { i, _ -> checked[i] }.toSet()
+                store.saveLandmarks(store.landmarks().map { if (it.name == l.name) it.copy(profiles = chosen) else it })
+                profilesChanged()
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+        dlg.show()
+    }
+
+    // ---------- export / import ----------
+
+    private val exportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            // the chosen profiles are kept in prefs, not memory: the activity may be recreated while the picker is open
+            val chosen = prefs.pendingExport.split('\n').filter { it.isNotEmpty() }.toSet()
+            prefs.pendingExport = ""
+            if (uri == null) return@registerForActivityResult
+            if (chosen.isEmpty()) {
+                toast("Export failed, try again")
+                return@registerForActivityResult
+            }
+            val text = exportJson(chosen)
+            runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
+                .onSuccess { toast("Exported") }
+                .onFailure { toast("Export failed: ${it.message}") }
+        }
+
+    private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
+        val text = runCatching {
+            contentResolver.openInputStream(uri)!!.use { s ->
+                val bytes = s.readBytes()
+                require(bytes.size <= MAX_IMPORT_BYTES) { "the file is larger than 10 MB" }
+                String(bytes)
+            }
+        }
+        text.onSuccess { importText(it, name) }.onFailure { toast("Cannot read the file: ${it.message}") }
+    }
+
+    /** Chooses profiles (visible ones pre-checked) and writes their routes and landmarks to one JSON file. */
+    private fun startExport() {
+        val names = store.profiles().map { it.name }
+        val visible = visibleProfiles()
+        val checked = BooleanArray(names.size) { names[it] in visible }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Export profiles")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("Export…") { _, _ ->
+                val chosen = names.filterIndexed { i, _ -> checked[i] }
+                if (chosen.isEmpty()) {
+                    toast("Choose at least one profile")
+                    return@setPositiveButton
+                }
+                prefs.pendingExport = chosen.joinToString("\n")
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())
+                val label = chosen.joinToString("-").replace(Regex("[^A-Za-z0-9_-]"), "_")
+                exportLauncher.launch("mockwalker-$label-$stamp.json")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Routes in [chosen] and landmarks in any of them, as the export file. */
+    @androidx.annotation.VisibleForTesting
+    internal fun exportJson(chosen: Set<String>): String = Transfer.toJson(
+        store.routes().filter { it.profile in chosen },
+        store.landmarks().filter { it.profiles.any { p -> p in chosen } }
+    )
+
+    private fun startImport() {
+        importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+    }
+
+    /** Reads an export file, then asks: into a new profile (named after the file) or into an existing one. */
+    @androidx.annotation.VisibleForTesting
+    internal fun importText(text: String, fileName: String?) {
+        val parsed = try {
+            Transfer.parse(text)
+        } catch (e: Transfer.ImportException) {
+            MaterialAlertDialogBuilder(
+                this
+            ).setTitle("Cannot import").setMessage(e.message).setPositiveButton("OK", null).show()
+            return
+        }
+        val b = parsed.bundle
+        if (b.routes.isEmpty() && b.landmarks.isEmpty()) {
+            toast("Nothing to import in this file")
+            return
+        }
+        val newName = ProfileOps.profileNameFromFile(fileName, store.profiles().map { it.name })
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Import ${b.routes.size} routes and ${b.landmarks.size} landmarks")
+            .setItems(arrayOf("Into a new profile…", "Into an existing profile…")) { _, which ->
+                if (which == 0) {
+                    promptName("New profile", newName) { name ->
+                        applyImport(parsed, ProfileOps.uniqueName(name, store.profiles().map { it.name }))
+                    }
+                } else {
+                    val names = store.profiles().map { it.name }
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Import into")
+                        .setItems(names.toTypedArray()) { _, i -> applyImport(parsed, names[i]) }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Adds the file's items to profile [target] (created if new, and shown), never replacing anything. */
+    private fun applyImport(parsed: Transfer.Parsed, target: String) {
+        val m = ProfileOps.merge(store.routes(), store.landmarks(), parsed.bundle, target)
+        store.saveRoutes(m.routes)
+        store.saveLandmarks(m.landmarks)
+        val list = store.profiles()
+        store.saveProfiles(
+            if (list.any { it.name == target }) {
+                list.map { if (it.name == target) it.copy(visible = true) else it }
+            } else {
+                list + Profile(target)
+            }
+        )
+        profilesChanged()
+        var msg = "Imported into $target: ${m.routesAdded} routes, ${m.landmarksAdded} landmarks"
+        if (m.landmarksJoined > 0) msg += ", ${m.landmarksJoined} existing landmarks added to it"
+        if (parsed.skipped > 0) msg += ". Skipped ${parsed.skipped} broken entries"
+        toast(msg)
+    }
+
+    /** Speed, random speed and GPS drift; changes apply at once, also to a walk in progress. */
+    private fun showSpeed() {
+        val d = com.example.mockwalker.databinding.DialogSpeedBinding.inflate(layoutInflater)
+        fun label() {
+            d.tvSpeedValue.text = String.format(Locale.US, "%.1f km/h", speedKph())
+        }
+        d.sliderSpeed.value = speedKph().toFloat()
+        d.switchRandomSpeed.isChecked = speedRandom()
+        d.switchGpsDrift.isChecked = gpsDrift()
+        label()
+        d.sliderSpeed.addOnChangeListener { _, v, _ ->
+            speedKphValue = v.toDouble()
+            label()
+            onParamsChanged()
+        }
+        d.switchRandomSpeed.setOnCheckedChangeListener { _, on ->
+            speedRandomOn = on
+            onParamsChanged()
+        }
+        d.switchGpsDrift.setOnCheckedChangeListener { _, on ->
+            gpsDriftOn = on
+            onParamsChanged()
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Walking speed")
+            .setView(d.root)
+            .setPositiveButton("Done", null)
+            .show()
     }
 
     /** How often the mocked position is sent; a running walk switches at once. */
@@ -730,9 +1085,15 @@ class MainActivity : AppCompatActivity() {
     // ---------- controls ----------
 
     private fun radiusM() = b.sliderRadius.value.toDouble()
-    private fun speedKph() = b.sliderSpeed.value.toDouble()
-    private fun speedRandom() = b.switchRandomSpeed.isChecked
-    private fun gpsDrift() = b.switchGpsDrift.isChecked
+
+    // walking speed settings, edited in the speed dialog
+    private var speedKphValue = 15.0
+    private var speedRandomOn = false
+    private var gpsDriftOn = true
+
+    private fun speedKph() = speedKphValue
+    private fun speedRandom() = speedRandomOn
+    private fun gpsDrift() = gpsDriftOn
 
     private fun setupControls() {
         b.modeGroup.check(R.id.btnModeCircle)
@@ -757,16 +1118,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         // last session's values; snapped onto each slider's grid
-        for ((slider, v) in listOf(b.sliderSpeed to prefs.speedKph, b.sliderRadius to prefs.radiusM)) {
-            slider.value = Prefs.snapToSlider(v, slider.stepSize, slider.valueFrom, slider.valueTo)
-        }
-        b.switchRandomSpeed.isChecked = prefs.speedRandom
-        b.switchGpsDrift.isChecked = prefs.gpsDrift
+        b.sliderRadius.value =
+            Prefs.snapToSlider(prefs.radiusM, b.sliderRadius.stepSize, b.sliderRadius.valueFrom, b.sliderRadius.valueTo)
+        speedKphValue = Prefs.snapToSlider(prefs.speedKph, SPEED_STEP, SPEED_MIN, SPEED_MAX).toDouble()
+        speedRandomOn = prefs.speedRandom
+        gpsDriftOn = prefs.gpsDrift
 
         b.sliderRadius.addOnChangeListener { _, _, _ -> onParamsChanged() }
-        b.sliderSpeed.addOnChangeListener { _, _, _ -> onParamsChanged() }
-        b.switchRandomSpeed.setOnCheckedChangeListener { _, _ -> onParamsChanged() }
-        b.switchGpsDrift.setOnCheckedChangeListener { _, _ -> onParamsChanged() }
+        b.tvSpeed.setOnClickListener { showSpeed() }
 
         b.btnStart.setOnClickListener { if (running) stopMock() else startMock() }
         b.btnSearch.setOnClickListener { doSearch() }
@@ -811,7 +1170,7 @@ class MainActivity : AppCompatActivity() {
         b.btnTourClear.setOnClickListener { clearTourCenters() }
         b.btnMyLocation.setOnClickListener { goToMyLocation() }
         b.btnMapType.setOnClickListener { showMapTypes() }
-        b.btnSettings.setOnClickListener { showSettings() }
+        b.btnSettings.setOnClickListener { showTools() }
 
         setMode(Mode.CIRCLE)
         onParamsChanged()
@@ -863,12 +1222,13 @@ class MainActivity : AppCompatActivity() {
 
     /** Chosen speed, plus the live one while a random-speed walk is running. */
     private fun renderSpeed() {
-        var text = String.format(Locale.US, "%.1f km/h", speedKph())
+        var text = String.format(Locale.US, "Speed %.1f km/h", speedKph())
         if (speedRandom()) text += " ±5"
         if (running && speedRandom()) {
             text += String.format(Locale.US, " (now %.1f)", MockState.currentSpeedKph.value)
         }
-        b.tvSpeed.text = text
+        if (gpsDrift()) text += " · drift"
+        b.tvSpeed.text = "$text ›"
     }
 
     private fun updateHeader() {
@@ -885,12 +1245,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var sweepCache: Pair<List<GeoPoint>, Double?>? = null
+
+    /** Length of one round of the area sweep for [outline], null when nothing fits; remembered for the last outline. */
+    private fun sweepLengthM(outline: List<GeoPoint>): Double? {
+        sweepCache?.let { (pts, len) -> if (pts == outline) return len }
+        val path = AreaCoverage.path(outline)
+        val len = if (path.size < 2) null else RoutePath(path, EndMode.RANDOM).totalM
+        sweepCache = outline.toList() to len
+        return len
+    }
+
     private fun updateStatus() {
         val v = speedKph()
         val walking = when (val w = activeWalk) {
             is ActiveWalk.Route ->
                 if (w.path.endMode == EndMode.RANDOM) {
-                    "Random walk inside the red area"
+                    String.format(Locale.US, "Sweeping the area in 10 m passes, %.0f m per round", w.path.totalM)
                 } else if (MockState.arrived.value) {
                     "Arrived at route end. Location is held until you stop."
                 } else {
@@ -915,11 +1286,18 @@ class MainActivity : AppCompatActivity() {
                     if (draft.points.size < 3) {
                         "Tap the map to outline an area with at least 3 waypoints"
                     } else {
-                        String.format(
-                            Locale.US,
-                            "Area %.0f m², random walk, new direction about every 5 s",
-                            AreaWalker.areaM2(draft.points)
-                        )
+                        val sweep = sweepLengthM(draft.points)
+                        if (sweep == null) {
+                            "Area too small: it needs room for a 20 m square"
+                        } else {
+                            String.format(
+                                Locale.US,
+                                "Area %.0f m², swept in 10 m passes, %.0f m (%s) per round",
+                                AreaCoverage.areaM2(draft.points),
+                                sweep,
+                                mmss(sweep / (v / 3.6))
+                            )
+                        }
                     }
                 } else if (draft.points.size < 2) {
                     if (activeWalk != null) {
@@ -978,7 +1356,11 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
                 if (endMode() == EndMode.RANDOM && draft.points.size < 3) {
-                    toast("A random-walk area needs at least 3 waypoints")
+                    toast("An area to sweep needs at least 3 waypoints")
+                    return
+                }
+                if (endMode() == EndMode.RANDOM && sweepLengthM(draft.points) == null) {
+                    toast("The area is too small to sweep: it needs room for a 20 m square")
                     return
                 }
                 handOffDraft = true
@@ -1135,7 +1517,8 @@ class MainActivity : AppCompatActivity() {
     // ---------- landmarks ----------
 
     private fun reloadLandmarks() {
-        landmarks = store.landmarks()
+        profiles = store.profiles()
+        landmarks = ProfileOps.visibleLandmarks(store.landmarks(), visibleProfiles())
         landmarkMarkers.forEach { b.map.overlays.remove(it) }
         landmarkMarkers.clear()
         val insertAt = b.map.overlays.indexOf(centerMarker) // above lines, below waypoints and walker
@@ -1166,10 +1549,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addLandmark(p: GeoPoint, suggested: String?) {
-        promptName("New landmark", suggested ?: Naming.next("Landmark", landmarks.map { it.name })) { name ->
-            // re-adding keeps the favorite category
-            val category = landmarks.firstOrNull { it.name == name }?.category
-            store.upsertLandmark(SavedLandmark(name, p.latitude, p.longitude, category))
+        val all = store.landmarks()
+        promptName("New landmark", suggested ?: Naming.next("Landmark", all.map { it.name })) { name ->
+            // re-adding keeps the favorite category and profiles, and adds the active profile
+            val old = all.firstOrNull { it.name == name }
+            val inProfiles = (old?.profiles ?: emptySet()) + activeProfile()
+            store.upsertLandmark(SavedLandmark(name, p.latitude, p.longitude, old?.category, inProfiles))
             reloadLandmarks()
             toast("Added \"$name\"")
         }
@@ -1210,6 +1595,7 @@ class MainActivity : AppCompatActivity() {
             (if (l.favorite) "Change favorite category" else "Add to favorites") to { landmarkUi.pickCategory(l) }
         )
         if (l.favorite) actions.add("Remove from favorites" to { landmarkUi.setFavorite(setOf(l.name), null) })
+        actions.add("Profiles… (${l.profiles.sorted().joinToString()})" to { pickLandmarkProfiles(l) })
         actions.add("Delete" to { landmarkUi.delete(setOf(l.name)) })
         MaterialAlertDialogBuilder(this)
             .setTitle((l.category?.let { it.symbol + " " } ?: "") + l.name)
@@ -1228,29 +1614,34 @@ class MainActivity : AppCompatActivity() {
         val pts = draft.points.toList()
         val end = endMode()
         val breaks = draft.breaks.toSet()
-        promptName("Save route", draft.suggestedName ?: Naming.next("Route", store.routes().map { it.name })) { name ->
-            store.upsertRoute(SavedRoute(name, pts, end, breaks))
-            toast("Saved \"$name\"")
-            selection = Selection.Route(name)
+        val profile = (selection as? Selection.Route)?.profile ?: activeProfile()
+        val taken = store.routes().filter { it.profile == profile }.map { it.name }
+        promptName("Save route", draft.suggestedName ?: Naming.next("Route", taken)) { name ->
+            store.upsertRoute(SavedRoute(name, pts, end, breaks, profile))
+            toast("Saved \"$name\" in $profile")
+            selection = Selection.Route(name, profile)
             reloadSaved()
             refreshAll()
         }
     }
 
     private fun showRoutes() {
-        val routes = store.routes()
+        // the routes of visible profiles, labeled with their profile when several are shown
+        val routes = ProfileOps.visibleRoutes(store.routes(), visibleProfiles()).toMutableList()
+        val tagged = visibleProfiles().size > 1
         showLibrary(
             "Saved routes",
             routes.map {
                 val len = RoutePath(it.points, it.endMode, it.breaks).totalM
-                LibItem(it.name, "${it.points.size} waypoints, ${len.roundToInt()} m, ${endLabel(it.endMode)}")
+                val where = if (tagged) "${it.profile} · " else ""
+                LibItem(it.name, "$where${it.points.size} waypoints, ${len.roundToInt()} m, ${endLabel(it.endMode)}")
             }.toMutableList(),
-            "No saved routes yet. Tap waypoints on the map and tap Save.",
+            "No saved routes in the shown profiles. Tap waypoints on the map and tap Save, or show more profiles.",
             onPick = { i -> select(routes[i], zoom = true) },
             onDelete = { i ->
                 val gone = routes.removeAt(i)
-                store.saveRoutes(routes)
-                if ((selection as? Selection.Route)?.name == gone.name) deselect()
+                store.saveRoutes(store.routes().filterNot { it.name == gone.name && it.profile == gone.profile })
+                if ((selection as? Selection.Route)?.isRoute(gone) == true) deselect()
                 reloadSaved()
             }
         )

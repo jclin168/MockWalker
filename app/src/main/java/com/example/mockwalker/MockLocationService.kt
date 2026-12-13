@@ -50,7 +50,7 @@ object MockState {
  * Pushes a moving position to the system as a mock GPS/network location.
  *  - circle mode: angle += (speed_mps / radius_m) * dt
  *  - route mode : traveled += speed_mps * dt, then position = point on the polyline at that distance
- *  - random walk: wander inside the area the route encloses, new direction about every 5 s (AreaWalker)
+ *  - area sweep: the waypoints outline an area, walked in passes 10 m apart that cover all of it (AreaCoverage)
  *  - GPS drift  : on a route, the position sits up to GPS_DRIFT_MAX_M to either side of the line,
  *                 the offset changes about every 5 s
  * With random speed on, speed_mps drifts within +/- 5 km/h of the chosen speed. The reported
@@ -89,7 +89,6 @@ class MockLocationService : Service() {
 
     private var routeMode = false
     private var route: RoutePath? = null
-    private var areaWalker: AreaWalker? = null // set when the route's end mode is RANDOM
     private var centerLat = 0.0
     private var centerLon = 0.0
     private var radiusM = 30.0
@@ -154,7 +153,8 @@ class MockLocationService : Service() {
                     return START_NOT_STICKY
                 }
                 if (!readParams(intent, includeSetup = true)) {
-                    MockState.error.value = "A route needs at least 2 waypoints, a random-walk area at least 3."
+                    MockState.error.value =
+                        "A route needs at least 2 waypoints; an area needs at least 3 and room for a 20 m square."
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -192,11 +192,14 @@ class MockLocationService : Service() {
                 val breaks = intent.getIntArrayExtra(EXTRA_PATH_BREAKS)?.toSet() ?: emptySet()
                 if (end == EndMode.RANDOM && lats.size < 3) return false
                 val pts = lats.indices.map { GeoPoint(lats[it], lons[it]) }
-                route = RoutePath(pts, end, breaks)
-                areaWalker = if (end == EndMode.RANDOM) AreaWalker(pts) else null
+                route = if (end == EndMode.RANDOM) {
+                    // the outline becomes the sweep that covers it, walked round and round
+                    RoutePath(AreaCoverage.path(pts).takeIf { it.size >= 2 } ?: return false, end)
+                } else {
+                    RoutePath(pts, end, breaks)
+                }
             } else {
                 route = null
-                areaWalker = null
                 centerLat = intent.getDoubleExtra(EXTRA_LAT, centerLat)
                 centerLon = intent.getDoubleExtra(EXTRA_LON, centerLon)
             }
@@ -338,15 +341,7 @@ class MockLocationService : Service() {
         var reportedSpeed = speedMps.toFloat()
 
         val r = route
-        val area = areaWalker
-        if (routeMode && area != null) {
-            area.step(speedMps * dtSec, dtSec)
-            val p = area.position
-            lat = p.latitude
-            lon = p.longitude
-            targetHeading = area.headingDeg
-            if (!area.moving) reportedSpeed = 0f
-        } else if (routeMode && r != null) {
+        if (routeMode && r != null) {
             traveledM += speedMps * dtSec
             val s = r.sampleAt(traveledM)
             targetHeading = r.headingAt(traveledM, HEADING_LOOKAHEAD_M)
@@ -377,14 +372,7 @@ class MockLocationService : Service() {
         val jumped = moved > speedMps * dtSec + 5.0
         lastLat = lat
         lastLon = lon
-        // the area walker already turns smoothly, its heading is the direction it actually moved
-        val heading = (
-            if (routeMode && area != null) {
-                HeadingSmoother.normalize(targetHeading)
-            } else {
-                headingSmoother.step(targetHeading, dtSec, snap = jumped)
-            }
-            ).toFloat()
+        val heading = headingSmoother.step(targetHeading, dtSec, snap = jumped).toFloat()
 
         fun makeLocation(provider: String) = Location(provider).apply {
             latitude = lat
@@ -433,9 +421,9 @@ class MockLocationService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val speed = String.format(Locale.US, "%.1f km/h", speedKph) + if (speedRandom) " ±5" else ""
-        val drift = if (gpsDrift && routeMode && areaWalker == null) ", GPS drift" else ""
-        val text = if (routeMode && areaWalker != null) {
-            "$speed, random walk in area"
+        val drift = if (gpsDrift && routeMode) ", GPS drift" else ""
+        val text = if (routeMode && route?.endMode == EndMode.RANDOM) {
+            String.format(Locale.US, "%s, sweeping the area, %.0f m per pass%s", speed, route?.totalM ?: 0.0, drift)
         } else if (routeMode) {
             String.format(Locale.US, "%s, route %.0f m%s", speed, route?.totalM ?: 0.0, drift)
         } else {

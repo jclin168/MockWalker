@@ -47,12 +47,271 @@ class MainActivitySmokeTest {
     @Test
     fun settingsPickAnIntervalAndRememberIt() {
         val act = launch()
-        act.findViewById<android.view.View>(R.id.btnSettings).performClick()
+        tool(act, "GPS update interval…")
         val dlg = ShadowDialog.getLatestDialog() as AlertDialog
         val list: ListView = assertNotNullAnd(dlg.listView)
         val i = UpdateInterval.OPTIONS_MS.indexOf(2000L)
         list.performItemClick(list.adapter.getView(i, null, list), i, list.adapter.getItemId(i))
         assertEquals(2000L, Prefs(ctx).updateIntervalMs)
+    }
+
+    private fun idle() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    /** Opens the tools menu and picks the item labeled [label]. */
+    private fun tool(act: MainActivity, label: String) {
+        act.findViewById<android.view.View>(R.id.btnSettings).performClick()
+        pick(label)
+    }
+
+    /** Picks an item of the dialog's list by its label. */
+    private fun pick(label: String) {
+        val list = (ShadowDialog.getLatestDialog() as AlertDialog).listView
+        val i = (0 until list.adapter.count).first { list.adapter.getItem(it).toString() == label }
+        list.performItemClick(list.adapter.getView(i, null, list), i, list.adapter.getItemId(i))
+        idle()
+    }
+
+    /** Fills the latest name prompt and confirms it. */
+    private fun answerPrompt(text: String) {
+        val dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        val et = findAll(dlg.window!!.decorView).filterIsInstance<android.widget.EditText>().single()
+        et.setText(text)
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        idle()
+    }
+
+    private fun findAll(v: android.view.View): List<android.view.View> =
+        listOf(v) +
+            if (v is android.view.ViewGroup) {
+                (0 until v.childCount).flatMap {
+                    findAll(v.getChildAt(it))
+                }
+            } else {
+                emptyList()
+            }
+
+    private fun map(act: MainActivity) = act.findViewById<MapView>(R.id.map)
+
+    /** Lines of saved routes drawn on the map (by point count, which the test data keeps distinct). */
+    private fun drawnRouteSizes(act: MainActivity) =
+        map(act).overlays.filterIsInstance<Polyline>().filter { it.isEnabled }.map { it.actualPoints.size }
+
+    private val a0 = GeoPoint(25.0, 121.5)
+
+    private fun line(n: Int) = List(n) { at(a0, 90.0, it * 20.0) }
+
+    @Test
+    fun speedLivesInADialogFromTheToolsMenuAndThePanelLine() {
+        val act = launch()
+        val speedLine = act.findViewById<android.widget.TextView>(R.id.tvSpeed)
+        assertTrue(speedLine.text.toString(), speedLine.text.startsWith("Speed 15.0 km/h"))
+        tool(act, "Speed…")
+        var dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        val slider = findAll(
+            dlg.window!!.decorView
+        ).filterIsInstance<com.google.android.material.slider.Slider>().single()
+        slider.value = 22.5f
+        assertEquals(22.5f, Prefs(ctx).speedKph)
+        assertTrue(speedLine.text.toString(), speedLine.text.startsWith("Speed 22.5 km/h"))
+        val random = findAll(
+            dlg.window!!.decorView
+        ).filterIsInstance<com.google.android.material.materialswitch.MaterialSwitch>()
+            .single { it.text.startsWith("Random") }
+        random.isChecked = true
+        assertTrue(Prefs(ctx).speedRandom)
+        dlg.dismiss()
+        // tapping the panel line opens the same dialog
+        speedLine.performClick()
+        dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        assertTrue(dlg.isShowing)
+        assertEquals(
+            22.5f,
+            findAll(dlg.window!!.decorView).filterIsInstance<com.google.android.material.slider.Slider>().single().value
+        )
+    }
+
+    @Test
+    fun onlyRoutesAndLandmarksOfShownProfilesAreDrawn() {
+        val store = Store(ctx)
+        store.saveProfiles(listOf(Profile(DEFAULT_PROFILE), Profile("Trip", visible = false)))
+        store.saveRoutes(
+            listOf(
+                SavedRoute("Home loop", line(3), EndMode.ONCE),
+                SavedRoute("Trip walk", line(5), EndMode.ONCE, profile = "Trip")
+            )
+        )
+        val act = launch()
+        assertEquals(listOf(3), drawnRouteSizes(act))
+        tool(act, "Profiles…")
+        val dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        findAll(dlg.window!!.decorView).filterIsInstance<android.widget.CheckBox>().single {
+            it.text.startsWith("Trip")
+        }.isChecked =
+            true
+        assertEquals(listOf(3, 5), drawnRouteSizes(act).sorted())
+        assertTrue(Store(ctx).profiles().single { it.name == "Trip" }.visible)
+    }
+
+    @Test
+    fun importingIntoANewProfileKeepsDefaultAndShowsBoth() {
+        Store(ctx).saveRoutes(listOf(SavedRoute("Route 1", line(3), EndMode.ONCE)))
+        val file = Transfer.toJson(
+            listOf(SavedRoute("Route 1", line(4), EndMode.LOOP)),
+            listOf(SavedLandmark("Station", 25.001, 121.5, FavCategory.FLAG))
+        )
+        val act = launch()
+        act.importText(file, "taipei.json")
+        idle()
+        pick("Into a new profile…")
+        answerPrompt("taipei")
+        val store = Store(ctx)
+        assertEquals(listOf(DEFAULT_PROFILE, "taipei"), store.profiles().map { it.name })
+        assertEquals(
+            "the user's own route is untouched",
+            line(3).size,
+            store.routes().single {
+                it.profile ==
+                    DEFAULT_PROFILE
+            }.points.size
+        )
+        assertEquals(EndMode.LOOP, store.routes().single { it.profile == "taipei" }.endMode)
+        assertEquals(setOf("taipei"), store.landmarks().single().profiles)
+        // the imported 4-point loop is drawn closed, back to its start: 5 points
+        assertEquals(listOf(3, 5), drawnRouteSizes(act).sorted())
+    }
+
+    @Test
+    fun importingIntoAnExistingProfileRenamesClashesAndABadFileSaysWhy() {
+        Store(ctx).saveRoutes(listOf(SavedRoute("Route 1", line(3), EndMode.ONCE)))
+        val act = launch()
+        act.importText(Transfer.toJson(listOf(SavedRoute("Route 1", line(4), EndMode.ONCE)), emptyList()), "x.json")
+        idle()
+        pick("Into an existing profile…")
+        pick(DEFAULT_PROFILE)
+        assertEquals(listOf("Route 1", "Route 1 (2)"), Store(ctx).routes().map { it.name })
+
+        act.importText("""{"hello":1}""", "x.json")
+        idle()
+        val err = ShadowDialog.getLatestDialog() as AlertDialog
+        val msg = findAll(err.window!!.decorView).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+        assertTrue(msg.toString(), msg.any { it.contains("not a Mock Walker export") })
+    }
+
+    @Test
+    fun exportHoldsTheChosenProfilesOnly() {
+        val store = Store(ctx)
+        store.saveProfiles(listOf(Profile(DEFAULT_PROFILE), Profile("Trip"), Profile("Work")))
+        store.saveRoutes(
+            listOf(
+                SavedRoute("A", line(2), EndMode.ONCE),
+                SavedRoute("B", line(2), EndMode.ONCE, profile = "Trip"),
+                SavedRoute("C", line(2), EndMode.ONCE, profile = "Work")
+            )
+        )
+        store.saveLandmarks(
+            listOf(
+                SavedLandmark("Both", 25.0, 121.5, null, setOf("Trip", "Work")),
+                SavedLandmark("Mine", 25.0, 121.6, null, setOf(DEFAULT_PROFILE))
+            )
+        )
+        val parsed = Transfer.parse(launch().exportJson(setOf("Trip", "Work")))
+        assertEquals(listOf("B", "C"), parsed.bundle.routes.map { it.name })
+        assertEquals(listOf("Both"), parsed.bundle.landmarks.map { it.name })
+    }
+
+    @Test
+    fun newLandmarksGoIntoTheActiveProfile() {
+        val store = Store(ctx)
+        store.saveProfiles(listOf(Profile(DEFAULT_PROFILE), Profile("Trip")))
+        Prefs(ctx).activeProfile = "Trip"
+        val act = launch()
+        showAt(act, a0)
+        act.findViewById<android.view.View>(R.id.btnModeLandmark).performClick()
+        act.onMapTap(a0)
+        answerPrompt("Cafe")
+        assertEquals(setOf("Trip"), Store(ctx).landmarks().single { it.name == "Cafe" }.profiles)
+    }
+
+    @Test
+    fun aLandmarkCanBeInSeveralProfiles() {
+        val store = Store(ctx)
+        store.saveProfiles(listOf(Profile(DEFAULT_PROFILE), Profile("Trip"), Profile("Work")))
+        store.saveLandmarks(listOf(SavedLandmark("Cafe", a0.latitude, a0.longitude)))
+        val act = launch()
+        showAt(act, a0)
+        act.onMapTap(a0) // opens the landmark's menu
+        pick("Profiles… ($DEFAULT_PROFILE)")
+        val dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        val list = dlg.listView
+        fun tap(name: String) {
+            val i = (0 until list.adapter.count).first { list.adapter.getItem(it).toString() == name }
+            list.performItemClick(
+                list.getChildAt(i) ?: list.adapter.getView(i, null, list),
+                i,
+                list.adapter.getItemId(i)
+            )
+        }
+        tap("Trip")
+        tap("Work")
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        idle()
+        assertEquals(setOf(DEFAULT_PROFILE, "Trip", "Work"), Store(ctx).landmarks().single().profiles)
+    }
+
+    @Test
+    fun deletingAProfileFromTheProfilesDialog() {
+        val store = Store(ctx)
+        store.saveProfiles(listOf(Profile(DEFAULT_PROFILE), Profile("Trip")))
+        store.saveRoutes(
+            listOf(
+                SavedRoute("Keep", line(3), EndMode.ONCE),
+                SavedRoute("Gone", line(5), EndMode.ONCE, profile = "Trip")
+            )
+        )
+        val act = launch()
+        tool(act, "Profiles…")
+        val dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        val deletes = findAll(dlg.window!!.decorView).filterIsInstance<android.widget.Button>().filter {
+            it.text ==
+                "Delete"
+        }
+        assertEquals("Default cannot be deleted", listOf(false, true), deletes.map { it.isEnabled })
+        deletes[1].performClick()
+        (ShadowDialog.getLatestDialog() as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        idle()
+        assertEquals(listOf(DEFAULT_PROFILE), Store(ctx).profiles().map { it.name })
+        assertEquals(listOf("Keep"), Store(ctx).routes().map { it.name })
+        assertEquals(listOf(3), drawnRouteSizes(act))
+    }
+
+    @Test
+    fun hidingTheActiveProfileHandsActiveToAShownOneSoNewItemsStayVisible() {
+        val store = Store(ctx)
+        store.saveProfiles(listOf(Profile(DEFAULT_PROFILE), Profile("taipei")))
+        val act = launch()
+        tool(act, "Profiles…")
+        var dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        fun box(
+            name: String
+        ) = findAll(dlg.window!!.decorView).filterIsInstance<android.widget.CheckBox>().single {
+            it.text.startsWith(name)
+        }
+        box(DEFAULT_PROFILE).isChecked = false
+        idle()
+        assertEquals("taipei", Prefs(ctx).activeProfile)
+        // the last shown profile cannot be hidden
+        box("taipei").isChecked = false
+        idle()
+        assertTrue(box("taipei").isChecked)
+        assertTrue(Store(ctx).profiles().single { it.name == "taipei" }.visible)
+        dlg.dismiss()
+
+        showAt(act, a0)
+        act.findViewById<android.view.View>(R.id.btnModeLandmark).performClick()
+        act.onMapTap(a0)
+        answerPrompt("Cafe")
+        assertEquals(setOf("taipei"), Store(ctx).landmarks().single().profiles)
+        assertEquals("Landmarks: 1", header(act))
     }
 
     private fun at(from: GeoPoint, bearingDeg: Double, m: Double) =
@@ -103,7 +362,7 @@ class MainActivitySmokeTest {
         val dlg = ShadowDialog.getLatestDialog() as AlertDialog
         val tour = findRadio(dlg.window!!.decorView, Shape.CIRCLE_TOUR.label)
         tour.isChecked = true
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        button(dlg, "Create").performClick()
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() // dialog buttons post their click
         assertEquals(android.view.View.VISIBLE, act.findViewById<android.view.View>(R.id.tourBar).visibility)
 
@@ -146,10 +405,75 @@ class MainActivitySmokeTest {
 
         // the pick is what gets created
         spiral.isChecked = true
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        button(dlg, "Create").performClick()
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(Shape.SPIRAL, Prefs(ctx).shape)
         assertTrue(header(act), header(act).startsWith("Route: ") && !header(act).startsWith("Route: 0 "))
+    }
+
+    @Test
+    fun circleTourRingFieldsAreSavedAndUsedAndBadOnesKeepTheDialogOpen() {
+        val c = GeoPoint(25.0, 121.5)
+        val act = launch()
+        showAt(act, c)
+        act.findViewById<android.view.View>(R.id.btnModeRoute).performClick()
+        act.findViewById<android.view.View>(R.id.btnShapes).performClick()
+        val dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        findRadio(dlg.window!!.decorView, Shape.CIRCLE_TOUR.label).isChecked = true
+        val fields = findAll(dlg.window!!.decorView).filterIsInstance<android.widget.EditText>().filter { it.isShown }
+        assertEquals("inner, count, spacing", listOf("15", "2", "20"), fields.map { it.text.toString() })
+        fields[1].setText("0")
+        button(dlg, "Create").performClick()
+        idle()
+        assertTrue("0 circles is refused", dlg.isShowing)
+        fields[0].setText("10")
+        fields[1].setText("3")
+        fields[2].setText("5")
+        button(dlg, "Create").performClick()
+        idle()
+        assertTrue(!dlg.isShowing)
+        assertEquals(CircleTour.Rings(10.0, 3, 5.0), Prefs(ctx).tourRings)
+
+        act.onMapTap(c)
+        act.findViewById<android.view.View>(R.id.btnTourCreate).performClick()
+        val n = Regex("""Route: (\d+) waypoints""").find(header(act))!!.groupValues[1].toInt()
+        assertEquals(CircleTour.build(listOf(c), CircleTour.Rings(10.0, 3, 5.0)).size, n)
+    }
+
+    private fun button(dlg: AlertDialog, label: String) = findAll(dlg.window!!.decorView)
+        .filterIsInstance<android.widget.Button>().single { it.text == label }
+
+    @Test
+    fun shapesDialogScrollsWithItsButtonsUnderTheChoicesAndABadSizeKeepsItOpen() {
+        val act = launch()
+        act.findViewById<android.view.View>(R.id.btnModeRoute).performClick()
+        act.findViewById<android.view.View>(R.id.btnShapes).performClick()
+        val dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        assertTrue("no stock buttons below the scroll", dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.isShown != true)
+        val create = button(dlg, "Create")
+        val cancel = button(dlg, "Cancel")
+        var p: android.view.ViewParent? = create.parent
+        while (p != null && p !is android.widget.ScrollView) p = p.parent
+        assertTrue("Create is inside the scroll", p is android.widget.ScrollView)
+        assertTrue(
+            findRadio(dlg.window!!.decorView, Shape.SPIRAL.label).textSize <
+                android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP,
+                    14f,
+                    act.resources.displayMetrics
+                )
+        )
+
+        findRadio(dlg.window!!.decorView, Shape.SPIRAL.label).isChecked = true
+        val size = findAll(dlg.window!!.decorView).filterIsInstance<android.widget.EditText>().first { it.isShown }
+        size.setText("1")
+        create.performClick()
+        idle()
+        assertTrue("a bad size keeps the dialog open", dlg.isShowing)
+        cancel.performClick()
+        idle()
+        assertTrue(!dlg.isShowing)
+        assertEquals("Route: 0 waypoints", header(act))
     }
 
     private fun findRadio(v: android.view.View, label: String): android.widget.RadioButton {

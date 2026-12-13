@@ -69,12 +69,12 @@ class PanelLayoutTest {
         if (walking) {
             b.tvCenter.text = "\"Morning loop around the park\": 128 waypoints"
             b.btnStart.text = "Stop"
-            b.tvSpeed.text = "15.0 km/h ±5 (now 13.2)"
+            b.tvSpeed.text = "Speed 15.0 km/h ±5 (now 13.2) · drift ›"
             b.tvStatus.text = "Walking the red route, 1234 m\nLength 1234 m, one pass 4 min 56 s"
         } else {
             b.tvCenter.text = "Route: 3 waypoints"
             b.btnStart.text = "Start"
-            b.tvSpeed.text = "15.0 km/h"
+            b.tvSpeed.text = "Speed 15.0 km/h ›"
             b.tvStatus.text = "Length 320 m, one pass 1 min 17 s"
         }
         val dm = ctx.resources.displayMetrics
@@ -118,9 +118,7 @@ class PanelLayoutTest {
         "end modes" to b.endGroup,
         "Undo row" to b.routeRowEdit,
         "Shapes row" to b.routeRowTransform,
-        "speed slider" to b.sliderSpeed,
-        "random switch" to b.switchRandomSpeed,
-        "drift switch" to b.switchGpsDrift,
+        "speed line" to b.tvSpeed,
         "status" to b.tvStatus
     ).mapValues { (_, v) -> box(v) }
 

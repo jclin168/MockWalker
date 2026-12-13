@@ -18,6 +18,12 @@ class Prefs(private val sp: SharedPreferences) {
     // new key: random speed now defaults to off, and the old key held the earlier default (on)
     var speedRandom by BoolPref("speed_random_v2", false)
     var gpsDrift by BoolPref("gps_drift", true)
+
+    /** Profile new routes and landmarks go into. */
+    var activeProfile by StringPref("active_profile", DEFAULT_PROFILE)
+
+    /** Profiles picked for an export while the save-file picker is open (newline-separated). */
+    var pendingExport by StringPref("pending_export", "")
     var updateIntervalMs by LongPref("update_interval_ms", UpdateInterval.DEFAULT_MS)
     var mapType by EnumPref("map_type", MapType.MAP)
 
@@ -30,6 +36,14 @@ class Prefs(private val sp: SharedPreferences) {
     var rotationDeg by StringPref("rotation_deg", "0")
     var text by StringPref("text", "")
     var pitchM by StringPref("pitch_m", "") // blank = ShapeGen default
+    var tourInnerM by StringPref("tour_inner_m", "15")
+    var tourRingCount by StringPref("tour_ring_count", "2")
+    var tourSpacingM by StringPref("tour_spacing_m", "20")
+
+    /** The circle tour's rings as last set in the Shapes dialog; anything unreadable falls back to the default. */
+    val tourRings: CircleTour.Rings get() = runCatching {
+        CircleTour.Rings(tourInnerM.toDouble(), tourRingCount.toInt(), tourSpacingM.toDoubleOrNull() ?: 0.0)
+    }.getOrDefault(CircleTour.Rings.DEFAULT)
 
     companion object {
         /** Puts a stored value back on a slider's grid; Slider throws on anything off its step or range. */

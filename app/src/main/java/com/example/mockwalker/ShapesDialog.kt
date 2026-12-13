@@ -1,14 +1,17 @@
 package com.example.mockwalker
 
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.Locale
 import org.osmdroid.util.GeoPoint
@@ -21,7 +24,7 @@ enum class Shape(val label: String) {
     HEXAGON("Hexagon"),
     TEXT("Text"),
 
-    /** 40 m and 20 m circles around circle centers placed by hand, joined into the shortest loop. */
+    /** Concentric circles around circle centers placed by hand, joined into the shortest loop. */
     CIRCLE_TOUR("Circle tour");
 
     /** Polygons and the circle tour close on themselves; spiral and text read best walked once. */
@@ -30,7 +33,7 @@ enum class Shape(val label: String) {
         SPIRAL, TEXT -> EndMode.ONCE
     }
 
-    /** Whether the size and rotation fields apply (the circle tour has fixed radii and no orientation). */
+    /** Whether the size and rotation fields apply (the circle tour has its own ring fields and no orientation). */
     val sized get() = this != CIRCLE_TOUR
 
     fun routeName(text: String) = if (this == TEXT) "Text $text" else label
@@ -45,14 +48,15 @@ enum class Shape(val label: String) {
         rotationDeg: Double,
         text: String,
         pitchM: Double?,
-        tourCenters: List<GeoPoint> = emptyList()
+        tourCenters: List<GeoPoint> = emptyList(),
+        rings: CircleTour.Rings = CircleTour.Rings.DEFAULT
     ) = when (this) {
         SPIRAL -> ShapeGen.spiral(center, sizeM, rotationDeg)
         TRIANGLE -> ShapeGen.polygon(center, 3, sizeM, rotationDeg)
         PENTAGON -> ShapeGen.polygon(center, 5, sizeM, rotationDeg)
         HEXAGON -> ShapeGen.polygon(center, 6, sizeM, rotationDeg)
         TEXT -> ShapeGen.text(center, text, sizeM, rotationDeg, pitchM)
-        CIRCLE_TOUR -> CircleTour.build(tourCenters).takeIf { it.isNotEmpty() }?.let { ShapeGen.Result(it) }
+        CIRCLE_TOUR -> CircleTour.build(tourCenters, rings).takeIf { it.isNotEmpty() }?.let { ShapeGen.Result(it) }
     }
 }
 
@@ -90,16 +94,14 @@ class ShapesDialog(
             grid.addView(line)
         }
         var picked = prefs.shape
-        val sizeLabel = TextView(activity).apply { setPadding(0, dp(12), 0, 0) }
+        val sizeLabel = TextView(activity)
         val rotationLabel = TextView(activity).apply {
             text = "Rotation (degrees, clockwise)"
-            setPadding(0, dp(12), 0, 0)
         }
         val tourNote = TextView(activity).apply {
             text = "Next, tap the map to place circle centers (tap one again to remove it), then tap " +
-                "Create tour. Each center in view gets a 40 m and a 20 m circle; all are joined by the " +
-                "shortest connections into one loop."
-            setPadding(0, dp(12), 0, 0)
+                "Create tour. Each center in view gets these circles, walked innermost first; all are " +
+                "joined by the shortest connections into one loop."
         }
         val etSize = EditText(activity).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -110,11 +112,32 @@ class ShapesDialog(
             setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
         }
-        val pitchLabel = TextView(activity).apply { setPadding(0, dp(12), 0, 0) }
+        val pitchLabel = TextView(activity)
         val etPitch = EditText(activity).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setSingleLine()
         }
+
+        fun number(value: String, decimal: Boolean = true) = EditText(activity).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or (if (decimal) InputType.TYPE_NUMBER_FLAG_DECIMAL else 0)
+            setSingleLine()
+            setText(value)
+        }
+        val tourInnerLabel = TextView(activity).apply { text = "Innermost circle radius (m)" }
+        val etTourInner = number(prefs.tourInnerM)
+        val tourCountLabel = TextView(activity).apply { text = "Number of circles, spreading outward" }
+        val etTourCount = number(prefs.tourRingCount, decimal = false)
+        val tourSpacingLabel = TextView(activity).apply { text = "Spacing between circles (m)" }
+        val etTourSpacing = number(prefs.tourSpacingM)
+        val tourViews = listOf(
+            tourInnerLabel,
+            etTourInner,
+            tourCountLabel,
+            etTourCount,
+            tourSpacingLabel,
+            etTourSpacing,
+            tourNote
+        )
 
         // the blank-field hint follows the letter height, so it always shows the real default
         fun updatePitchHint() {
@@ -147,7 +170,7 @@ class ShapesDialog(
             val isText = picked == Shape.TEXT
             val sizedVis = if (picked.sized) View.VISIBLE else View.GONE
             listOf(sizeLabel, etSize, rotationLabel, etRotation).forEach { it.visibility = sizedVis }
-            tourNote.visibility = if (picked.sized) View.GONE else View.VISIBLE
+            tourViews.forEach { it.visibility = if (picked.sized) View.GONE else View.VISIBLE }
             if (isText != sizeIsText) {
                 stashSize()
                 sizeIsText = isText
@@ -169,54 +192,113 @@ class ShapesDialog(
         }
         radios.getValue(prefs.shape).isChecked = true
 
+        val message = TextView(activity).apply {
+            text = "Centered on the middle of the map, or around the points in view. Replaces the current waypoints."
+            setPadding(0, 0, 0, dp(6))
+        }
+        pitchLabel.text = "Letter pitch (m), start of one letter to the next"
+        val btnCancel = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle)
+            .apply { text = "Cancel" }
+        val btnCreate = MaterialButton(activity).apply { text = "Create" }
+        val buttons = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(8), 0, dp(8))
+            addView(btnCancel)
+            addView(btnCreate, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
+        }
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
+            setPadding(dp(20), dp(4), dp(20), 0)
+            addView(message)
             addView(grid)
             addView(sizeLabel)
             addView(etSize)
             addView(rotationLabel)
             addView(etRotation)
-            addView(tourNote)
+            tourViews.forEach { addView(it) }
             addView(etText)
-            pitchLabel.text = "Letter pitch (m), start of one letter to the next"
             addView(pitchLabel)
             addView(etPitch)
+            // under the choices and inside the scroll, so a short screen can always reach them
+            addView(buttons)
         }
+        // a smaller font so more fits; labels and notes smaller still
+        radios.values.forEach { it.textSize = 13f }
+        val labels =
+            listOf(sizeLabel, rotationLabel, tourInnerLabel, tourCountLabel, tourSpacingLabel, tourNote, pitchLabel)
+        listOf(etSize, etRotation, etText, etPitch, etTourInner, etTourCount, etTourSpacing).forEach {
+            it.textSize = 14f
+        }
+        (labels + message).forEach { it.textSize = 12f }
+        labels.forEach { it.setPadding(0, dp(6), 0, 0) }
         updatePitchHint()
-        MaterialAlertDialogBuilder(activity)
+        val scroll = ScrollView(activity).apply {
+            isFillViewport = true
+            addView(content)
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle("Shapes & text")
-            .setMessage(
-                "Centered on the middle of the map, or around the points in view. Replaces the current waypoints."
-            )
-            .setView(content)
-            .setPositiveButton("Create") { _, _ ->
-                val shape = picked
-                stashSize()
-                prefs.shape = shape
-                prefs.rotationDeg = etRotation.text.toString().trim()
-                prefs.text = etText.text.toString().trim()
-                prefs.pitchM = etPitch.text.toString().trim()
-                val size = if (shape.sized) etSize.text.toString().toDoubleOrNull() else CircleTour.OUTER_M
-                if (size == null || size !in 5.0..5000.0) {
-                    toast("Size must be between 5 and 5000 m")
-                    return@setPositiveButton
+            .setView(scroll)
+            .create()
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnCreate.setOnClickListener {
+            val shape = picked
+            stashSize()
+            prefs.shape = shape
+            prefs.rotationDeg = etRotation.text.toString().trim()
+            prefs.text = etText.text.toString().trim()
+            prefs.pitchM = etPitch.text.toString().trim()
+            prefs.tourInnerM = etTourInner.text.toString().trim()
+            prefs.tourRingCount = etTourCount.text.toString().trim()
+            prefs.tourSpacingM = etTourSpacing.text.toString().trim()
+            if (shape == Shape.CIRCLE_TOUR) {
+                ringsError(prefs)?.let {
+                    toast(it)
+                    return@setOnClickListener
                 }
-                val rotation = etRotation.text.toString().toDoubleOrNull() ?: 0.0
-                val pitchText = etPitch.text.toString().trim()
-                val pitch = if (shape == Shape.TEXT && pitchText.isNotEmpty()) {
-                    val p = pitchText.toDoubleOrNull()
-                    if (p == null || p !in 1.0..10000.0) {
-                        toast("Pitch must be between 1 and 10000 m, or blank for the default")
-                        return@setPositiveButton
-                    }
-                    p
-                } else {
-                    null
-                }
-                onApply(shape, size, rotation, etText.text.toString().trim(), pitch)
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            // the circle tour sizes itself from its ring fields
+            val size = if (shape.sized) etSize.text.toString().toDoubleOrNull() else prefs.tourRings.outerM
+            if (size == null || (shape.sized && size !in 5.0..5000.0)) {
+                toast("Size must be between 5 and 5000 m")
+                return@setOnClickListener
+            }
+            val rotation = etRotation.text.toString().toDoubleOrNull() ?: 0.0
+            val pitchText = etPitch.text.toString().trim()
+            val pitch = if (shape == Shape.TEXT && pitchText.isNotEmpty()) {
+                val p = pitchText.toDoubleOrNull()
+                if (p == null || p !in 1.0..10000.0) {
+                    toast("Pitch must be between 1 and 10000 m, or blank for the default")
+                    return@setOnClickListener
+                }
+                p
+            } else {
+                null
+            }
+            // a bad value keeps the dialog open to fix it; a good one closes it
+            dialog.dismiss()
+            onApply(shape, size, rotation, etText.text.toString().trim(), pitch)
+        }
+        dialog.show()
+    }
+
+    private companion object {
+        const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
+
+        /** Why the ring fields in [prefs] can't be used, or null when they can. */
+        fun ringsError(prefs: Prefs): String? {
+            val r = CircleTour.Rings
+            val inner = prefs.tourInnerM.toDoubleOrNull()
+            val count = prefs.tourRingCount.toIntOrNull()
+            val spacing = prefs.tourSpacingM.toDoubleOrNull()
+            return when {
+                inner == null || inner !in r.INNER_RANGE -> "Innermost radius must be between 1 and 1000 m"
+                count == null || count !in 1..r.MAX_COUNT -> "Number of circles must be between 1 and ${r.MAX_COUNT}"
+                count > 1 && (spacing == null || spacing !in r.SPACING_RANGE) ->
+                    "Spacing must be between 1 and 1000 m"
+                else -> null
+            }
+        }
     }
 }
