@@ -12,10 +12,10 @@ import org.osmdroid.util.GeoPoint
  * several centers.
  *
  * Centers are visited in the order with the shortest total length (exact for a few centers,
- * nearest neighbor plus 2-opt beyond that). At each center the walker arrives on the outer circle
- * at the point facing the previous center, walks the whole outer circle and on to the point facing
- * the next center, then steps straight in to each smaller circle in turn and walks it all the way
- * round, steps from the innermost back out to the outer one, and heads straight for the next center. Walked with [EndMode.LOOP], the closing leg from the
+ * nearest neighbor plus 2-opt beyond that). At each center the walker arrives on the innermost circle
+ * at the point facing the previous center, walks it all the way round, steps straight out to each
+ * larger circle in turn and walks it round too; the outermost it walks on to the point facing the next
+ * center, and heads straight for that center's innermost circle. Walked with [EndMode.LOOP], the closing leg from the
  * last center back to the first is the straight line RoutePath adds.
  */
 object CircleTour {
@@ -30,7 +30,7 @@ object CircleTour {
 
         val outerM get() = innerM + (count - 1) * spacingM
 
-        /** Outermost first, the order they are walked in. */
+        /** Outermost first (they are walked innermost first). */
         val radii get() = List(count) { innerM + (count - 1 - it) * spacingM }
 
         companion object {
@@ -75,17 +75,14 @@ object CircleTour {
     fun loopLength(order: List<Int>, points: List<GeoPoint>): Double =
         order.indices.sumOf { dist(points[order[it]], points[order[(it + 1) % order.size]]) }
 
-    /** Walks every circle of [radii] (outermost first) around [c], entering at bearing [inA] and leaving at [outA] (radians). */
+    /** Walks every circle of [radii] (outermost first) around [c], innermost first, entering at bearing [inA] and leaving at [outA] (radians). */
     private fun visit(out: MutableList<GeoPoint>, c: GeoPoint, inA: Double, outA: Double, radii: List<Double>) {
-        val outerM = radii.first()
-        // outer: from the arrival point, head the short way toward the departure point and keep
-        // going for a full turn plus that short arc, so the whole circle is walked and it ends facing next
+        // the smaller circles all the way round from the arrival point, stepping outward between them;
+        // the outer one from there the short way toward the departure point, plus a full turn
         val short = wrap(outA - inA)
         val dir = if (short >= 0) 1.0 else -1.0
-        arc(out, c, outerM, inA, dir * (2 * PI + abs(short)))
-        // in to each smaller circle, round it, and back out at the departure point
-        radii.drop(1).forEach { r -> arc(out, c, r, outA, dir * 2 * PI) }
-        if (radii.size > 1) out.add(at(c, outA, outerM))
+        radii.drop(1).reversed().forEach { r -> arc(out, c, r, inA, dir * 2 * PI) }
+        arc(out, c, radii.first(), inA, dir * (2 * PI + abs(short)))
     }
 
     /**

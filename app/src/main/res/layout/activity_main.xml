@@ -133,7 +133,7 @@
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"
                     android:text="Start"
-                    android:textSize="18sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
 
                 <!-- a solid, finger-sized target: a miss would land on the map and drop a point -->
@@ -150,7 +150,7 @@
                     android:paddingStart="0dp"
                     android:paddingEnd="0dp"
                     android:text="▾"
-                    android:textSize="22sp" />
+                    android:textSize="17sp" />
             </LinearLayout>
 
             <!-- collapsible body -->

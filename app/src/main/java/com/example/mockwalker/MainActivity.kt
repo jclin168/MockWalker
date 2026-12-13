@@ -1245,12 +1245,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var sweepCache: Pair<List<GeoPoint>, Double?>? = null
+
+    /** Length of one round of the area sweep for [outline], null when nothing fits; remembered for the last outline. */
+    private fun sweepLengthM(outline: List<GeoPoint>): Double? {
+        sweepCache?.let { (pts, len) -> if (pts == outline) return len }
+        val path = AreaCoverage.path(outline)
+        val len = if (path.size < 2) null else RoutePath(path, EndMode.RANDOM).totalM
+        sweepCache = outline.toList() to len
+        return len
+    }
+
     private fun updateStatus() {
         val v = speedKph()
         val walking = when (val w = activeWalk) {
             is ActiveWalk.Route ->
                 if (w.path.endMode == EndMode.RANDOM) {
-                    "Random walk inside the red area"
+                    String.format(Locale.US, "Sweeping the area in 10 m passes, %.0f m per round", w.path.totalM)
                 } else if (MockState.arrived.value) {
                     "Arrived at route end. Location is held until you stop."
                 } else {
@@ -1275,11 +1286,18 @@ class MainActivity : AppCompatActivity() {
                     if (draft.points.size < 3) {
                         "Tap the map to outline an area with at least 3 waypoints"
                     } else {
-                        String.format(
-                            Locale.US,
-                            "Area %.0f m², random walk, new direction about every 5 s",
-                            AreaWalker.areaM2(draft.points)
-                        )
+                        val sweep = sweepLengthM(draft.points)
+                        if (sweep == null) {
+                            "Area too small: it needs room for a 20 m square"
+                        } else {
+                            String.format(
+                                Locale.US,
+                                "Area %.0f m², swept in 10 m passes, %.0f m (%s) per round",
+                                AreaCoverage.areaM2(draft.points),
+                                sweep,
+                                mmss(sweep / (v / 3.6))
+                            )
+                        }
                     }
                 } else if (draft.points.size < 2) {
                     if (activeWalk != null) {
@@ -1338,7 +1356,11 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
                 if (endMode() == EndMode.RANDOM && draft.points.size < 3) {
-                    toast("A random-walk area needs at least 3 waypoints")
+                    toast("An area to sweep needs at least 3 waypoints")
+                    return
+                }
+                if (endMode() == EndMode.RANDOM && sweepLengthM(draft.points) == null) {
+                    toast("The area is too small to sweep: it needs room for a 20 m square")
                     return
                 }
                 handOffDraft = true

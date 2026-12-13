@@ -100,7 +100,7 @@ class ShapesDialog(
         }
         val tourNote = TextView(activity).apply {
             text = "Next, tap the map to place circle centers (tap one again to remove it), then tap " +
-                "Create tour. Each center in view gets these circles, walked outermost first; all are " +
+                "Create tour. Each center in view gets these circles, walked innermost first; all are " +
                 "joined by the shortest connections into one loop."
         }
         val etSize = EditText(activity).apply {

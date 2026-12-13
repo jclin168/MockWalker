@@ -41,20 +41,23 @@ class CircleTourTest {
     }
 
     @Test
-    fun aLoneCenterWalksBothCirclesAndEndsWhereItStarted() {
+    fun aLoneCenterStartsOnTheInnerCircleAndWalksBoth() {
         val path = CircleTour.build(listOf(origin))
         assertCirclesCovered(origin, path)
-        assertEquals(0.0, dist(path.first(), path.last()), 0.01)
-        // outer and inner circle plus the step in and out, polygon chords a little shorter than arcs
+        assertEquals(inner, dist(origin, path.first()), 0.01)
+        assertEquals(outer, dist(origin, path.last()), 0.01)
+        // the loop's closing leg steps straight back in
+        assertEquals(outer - inner, dist(path.first(), path.last()), 0.01)
+        // inner and outer circle plus the step out, polygon chords a little shorter than arcs
         val ideal =
-            2 * PI * outer + 2 * PI * inner + 2 * (outer - inner)
+            2 * PI * outer + 2 * PI * inner + (outer - inner)
         assertEquals(ideal, pathLength(path), ideal * 0.01)
         path.forEach { assertTrue(dist(origin, it) <= outer + 1e-6) }
     }
 
     @Test
     fun legsBetweenCentersAreTheShortestStraightLines() {
-        // two centers 200 m apart: each leg between them leaves one outer circle and enters the other
+        // two centers 200 m apart: each leg between them leaves one outer circle for the other's inner one
         val other = offset(origin, 60.0, 200.0)
         val path = CircleTour.build(listOf(origin, other))
         assertCirclesCovered(origin, path)
@@ -62,8 +65,8 @@ class CircleTourTest {
         // longer than the step between the circles: only the leg from one center to the other
         val legs = path.zipWithNext { a, b -> dist(a, b) }.filter { it > outer - inner + 1 }
         assertEquals(1, legs.size) // the second leg back is the LOOP closing segment
-        assertEquals(200.0 - 2 * outer, legs.single(), 0.01)
-        assertEquals(200.0 - 2 * outer, dist(path.last(), path.first()), 0.01)
+        assertEquals(200.0 - outer - inner, legs.single(), 0.01)
+        assertEquals(200.0 - outer - inner, dist(path.last(), path.first()), 0.01)
     }
 
     @Test
@@ -132,15 +135,15 @@ class CircleTourTest {
     }
 
     @Test
-    fun threeRingsAreAllWalkedOutermostFirstAndTheWalkCloses() {
+    fun threeRingsAreAllWalkedInnermostFirst() {
         val r3 = CircleTour.Rings(innerM = 15.0, count = 3, spacingM = 15.0)
         assertEquals(listOf(45.0, 30.0, 15.0), r3.radii)
         val path = CircleTour.build(listOf(origin), r3)
         assertCirclesCovered(origin, path, r3.radii)
-        assertEquals(45.0, dist(origin, path.first()), 0.01)
-        assertEquals(0.0, dist(path.first(), path.last()), 0.01)
-        // three circles, two 15 m steps in and one 30 m step back out
-        val ideal = 2 * PI * (45.0 + 30.0 + 15.0) + 15.0 + 15.0 + 30.0
+        assertEquals(15.0, dist(origin, path.first()), 0.01)
+        assertEquals(45.0, dist(origin, path.last()), 0.01)
+        // three circles and two 15 m steps out
+        val ideal = 2 * PI * (45.0 + 30.0 + 15.0) + 15.0 + 15.0
         assertEquals(ideal, pathLength(path), ideal * 0.01)
         path.forEach { assertTrue(dist(origin, it) <= 45.0 + 1e-6) }
     }

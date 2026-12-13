@@ -3,7 +3,7 @@
 **English** | [繁體中文](README_zhtw.md)
 
 An Android app that fakes GPS by "walking" on an OpenStreetMap map (osmdroid). It can walk circles, follow
-routes you draw, wander at random inside an area, and turn text or shapes into routes. Other apps on the
+routes you draw, sweep every part of an area, and turn text or shapes into routes. Other apps on the
 phone see the position, speed and heading change as it walks.
 
 - Android 8.0 or newer
@@ -132,7 +132,7 @@ Tap waypoints on the map in order; the walker follows the line through them.
 | **Once** | Stops at the last waypoint and holds the position there until you tap Stop. |
 | **Back & forth** | Turns around at the end and walks back, over and over. |
 | **Loop** | Walks from the end back to the start and keeps going round. |
-| **Random** | Treats the waypoints (at least 3) as the outline of an area and wanders inside it: a new direction about every 4 to 6 seconds, bouncing back in at the edge. The status shows the area. |
+| **Random** | Treats the waypoints (at least 3) as the outline of an area and sweeps all of it in one stroke: passes 10 m apart, mostly long back-and-forth runs along the longest side, never crossing or repeating itself, ending back at the start and going round again. The walk starts near the first waypoint. The status shows the area and the length and time of one round; the red line on the map shows the sweep while walking. The area needs room for at least one 20 m square. Parts joined only by a strip narrower than that are swept one after another, with a straight leg between them that is walked both ways. |
 
 A route needs at least 2 waypoints to start, 3 for Random.
 
@@ -194,10 +194,10 @@ Every saved route and place is always drawn on the map in teal, in every mode.
 Circle centers are their own kind of point, separate from landmarks and waypoints, and they are kept for
 next time. Every center in view gets the circles set in the dialog. The points are visited
 in the order with the shortest total length (the exact best order for up to 8 points, a very good one beyond).
-At each point the walker arrives on the outermost circle at the spot facing the previous point, walks the
-whole circle round to the spot facing the next point, steps in to each smaller circle in turn and walks it all
-the way round, steps from the innermost straight back out, and heads straight for the next point's outermost
-circle. After the last point it walks straight back to the first,
+The walk starts on the innermost circle. At each point the walker arrives on the innermost circle at the spot
+facing the previous point, walks it all the way round, steps straight out to each larger circle in turn and walks
+it round too, walks the outermost on to the spot facing the next point, and heads straight for the next point's
+innermost circle. After the last point it walks straight back to the first,
 and the loop repeats. Centers at the same spot count once. The current waypoints are replaced by the loop.
 
 ### Move, cut / paste, rotate
@@ -421,7 +421,7 @@ lint. Lint and Kotlin warnings fail the build; `./gradlew ktlintFormat` fixes mo
 | `MainActivity` | The screen, map drawing, controls, start and stop |
 | `MockLocationService` | Foreground service that advances at the chosen interval and sends the mocked position |
 | `RouteDraft` | The route being edited, its breaks, the clipboard, a pending move or paste |
-| `RoutePath` / `AreaWalker` / `Motion` | Sampling along a route, random walks inside an area, random speed and GPS drift |
+| `RoutePath` / `AreaCoverage` / `Motion` | Sampling along a route, the sweep that covers an area, random speed and GPS drift |
 | `ShapeGen` / `ShapesDialog` | Spiral, polygon and text routes and their dialog |
 | `PathTransform` / `GeoMath` | Move and rotate, great-circle distance and bearing |
 | `LandmarksDialog` / `FavCategory` | Landmark list and favorite categories |
@@ -436,7 +436,7 @@ lint. Lint and Kotlin warnings fail the build; `./gradlew ktlintFormat` fixes mo
 [GPS update interval](#gps-update-interval)) it advances by speed × elapsed time:
 - On a circle the angle grows by speed ÷ radius × dt.
 - On a route it moves that distance along the polyline.
-- In Random mode `AreaWalker` moves inside the area and bounces off its edge.
+- In Random mode `AreaCoverage` turns the outline into a spanning-tree coverage loop (10 m passes) that is walked like a looped route.
 
 It then sends the position to each provider with `LocationManager.setTestProviderLocation`, and to Google
 Play services with `setMockLocation`.

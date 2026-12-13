@@ -3,7 +3,7 @@ package com.example.mockwalker
 import kotlin.math.min
 import org.osmdroid.util.GeoPoint
 
-/** RANDOM wanders inside the area the waypoints enclose instead of following the line (see AreaWalker). */
+/** RANDOM sweeps the whole area the waypoints enclose, in passes 10 m apart, instead of following the line (see AreaCoverage). */
 enum class EndMode { ONCE, PING_PONG, LOOP, RANDOM }
 
 /**
