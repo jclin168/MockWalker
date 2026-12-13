@@ -120,6 +120,8 @@ Walks around a circle again and again.
 Tap waypoints on the map in order; the walker follows the line through them.
 
 ### Drawing a route
+<img src="docs/screenshots/route-waypoints.png" width="270" alt="A route with numbered waypoints">
+
 1. Tap **Route**.
 2. Tap waypoints on the map in order. Each dot shows its number; point 1 is the green start.
    You can also tap a landmark and pick **Add waypoint**.
@@ -162,6 +164,8 @@ Every saved route and place is always drawn on the map in teal, in every mode.
   to it; tap the delete button to remove it.
 
 ### Shapes: generated shapes and text
+<img src="docs/screenshots/shapes-dialog.png" width="270" alt="The Shapes & text dialog">
+
 **Shapes** builds a route centered on **the middle of the map as it is now**, replacing the current waypoints:
 
 | Shape | Settings | Default end mode |
@@ -180,6 +184,8 @@ Every saved route and place is always drawn on the map in teal, in every mode.
 - The dialog remembers the last shape and every field.
 - Points on curves (spirals and the circles of a circle tour) are about 5 m apart, never closer. A spiral much
   smaller than that keeps little more than its two ends.
+
+<img src="docs/screenshots/circle-tour.png" width="270" alt="A circle tour around five centers">
 
 **Circle tour** builds one closed, single-stroke loop around circle centers you place by hand:
 1. Shapes › **Circle tour**, set the circles, then Create. The panel switches to **Cancel / Clear / Create tour**.
@@ -213,6 +219,8 @@ Moved and rotated routes keep their size and shape in meters.
 ---
 
 ## Landmark mode: landmarks and favorites
+<img src="docs/screenshots/landmarks-map.png" width="270" alt="Landmarks with favorite icons on the map">
+
 Landmarks are places you mark. They are always shown on the map, in every mode, and can serve as a circle
 center, a waypoint, or the target of a move or paste.
 
@@ -233,6 +241,8 @@ Opens a menu with, depending on the mode:
 - **Delete**
 
 ### Favorite categories
+<img src="docs/screenshots/favorite-category.png" width="270" alt="Choosing a favorite category">
+
 Favorites are drawn larger, with their category's symbol and color:
 
 | Symbol | Category | | Symbol | Category |
@@ -327,6 +337,8 @@ The walk in progress is drawn in red and kept apart from the editor:
 ---
 
 ## Profiles, export and import
+<img src="docs/screenshots/profiles-dialog.png" width="270" alt="The Profiles dialog">
+
 Routes and landmarks are kept in **profiles**, named collections such as "Default", "Taipei" or "Work".
 - Every route is in one profile; a landmark can be in one or more (landmark menu › **Profiles…**).
 - **Default** always exists. Everything saved before profiles existed is in it.

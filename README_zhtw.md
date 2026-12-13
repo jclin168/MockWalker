@@ -114,6 +114,8 @@
 在地圖上依序點出 waypoint，連成一條路線來走。
 
 ### 畫路線
+<img src="docs/screenshots/route-waypoints.png" width="270" alt="有編號 waypoint 的路線">
+
 1. 點 **Route**。
 2. 在地圖上依序點出 waypoint。每個點會顯示順序編號，第 1 點是綠色起點。也可以點地標選 **Add waypoint**。
 3. **Undo** 移除最後一點，**Clear** 全部清掉。
@@ -148,6 +150,8 @@
 - **Routes**：列出存好的路線（點數、長度、end mode）。點名稱選取並縮放到整條路線，點刪除鈕刪除。
 
 ### Shapes：自動產生圖形和文字
+<img src="docs/screenshots/shapes-dialog.png" width="270" alt="Shapes & text 對話框">
+
 按 **Shapes**，以**地圖目前的正中央**為中心產生路線，會取代目前的 waypoint：
 
 | 圖形 | 參數 | 預設 end mode |
@@ -162,6 +166,8 @@
 - 字距（Letter pitch）是一個字的起點到下一個字起點的距離，可以是 1–10000 m，留白就用預設值（字高的 0.75 倍）。小於字高一半時字會重疊。
 - 對話框會記住上次的圖形和所有欄位。
 - 曲線上的點（螺旋、Circle tour 的圓）間距約 5 m，不會更近。比 5 m 小很多的螺旋幾乎只剩起點和終點。
+
+<img src="docs/screenshots/circle-tour.png" width="270" alt="繞五個圓心的 Circle tour">
 
 **Circle tour** 繞著你手動放的圓心產生一個封閉、一筆畫的 loop：
 1. Shapes › **Circle tour**，設定圓圈後按 Create。面板會換成 **Cancel / Clear / Create tour** 三個按鈕。
@@ -192,6 +198,8 @@
 ---
 
 ## Landmark 模式：地標與 favorites
+<img src="docs/screenshots/landmarks-map.png" width="270" alt="地圖上帶 favorite 圖示的地標">
+
 地標是你標記的地點。不論在哪個模式，地標都會一直顯示在地圖上，可以拿來當圓心、waypoint 或移動和貼上的目標。
 
 ### 新增地標
@@ -208,6 +216,8 @@
 - **Delete**
 
 ### Favorite 類別
+<img src="docs/screenshots/favorite-category.png" width="270" alt="選擇 favorite 類別">
+
 Favorite 地標會用類別的符號和顏色畫得比較大：
 
 | 符號 | 類別 | | 符號 | 類別 |
@@ -288,6 +298,8 @@ Favorite 地標會用類別的符號和顏色畫得比較大：
 ---
 
 ## Profile、匯出與匯入
+<img src="docs/screenshots/profiles-dialog.png" width="270" alt="Profiles 對話框">
+
 路線和地標分在不同的 **profile** 裡，也就是有名字的集合，例如「Default」、「台北」、「公司」。
 - 每條路線屬於一個 profile；地標可以屬於一到多個（地標選單 › **Profiles…**）。
 - **Default** 一定存在，不能刪除。加入 profile 功能前存的資料都在 Default 裡。
