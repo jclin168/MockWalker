@@ -1,14 +1,17 @@
 package com.example.mockwalker
 
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.Locale
 import org.osmdroid.util.GeoPoint
@@ -90,16 +93,14 @@ class ShapesDialog(
             grid.addView(line)
         }
         var picked = prefs.shape
-        val sizeLabel = TextView(activity).apply { setPadding(0, dp(12), 0, 0) }
+        val sizeLabel = TextView(activity)
         val rotationLabel = TextView(activity).apply {
             text = "Rotation (degrees, clockwise)"
-            setPadding(0, dp(12), 0, 0)
         }
         val tourNote = TextView(activity).apply {
             text = "Next, tap the map to place circle centers (tap one again to remove it), then tap " +
                 "Create tour. Each center in view gets a 40 m and a 20 m circle; all are joined by the " +
                 "shortest connections into one loop."
-            setPadding(0, dp(12), 0, 0)
         }
         val etSize = EditText(activity).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -110,7 +111,7 @@ class ShapesDialog(
             setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
         }
-        val pitchLabel = TextView(activity).apply { setPadding(0, dp(12), 0, 0) }
+        val pitchLabel = TextView(activity)
         val etPitch = EditText(activity).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setSingleLine()
@@ -169,9 +170,25 @@ class ShapesDialog(
         }
         radios.getValue(prefs.shape).isChecked = true
 
+        val message = TextView(activity).apply {
+            text = "Centered on the middle of the map, or around the points in view. Replaces the current waypoints."
+            setPadding(0, 0, 0, dp(6))
+        }
+        pitchLabel.text = "Letter pitch (m), start of one letter to the next"
+        val btnCancel = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle)
+            .apply { text = "Cancel" }
+        val btnCreate = MaterialButton(activity).apply { text = "Create" }
+        val buttons = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(8), 0, dp(8))
+            addView(btnCancel)
+            addView(btnCreate, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) })
+        }
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
+            setPadding(dp(20), dp(4), dp(20), 0)
+            addView(message)
             addView(grid)
             addView(sizeLabel)
             addView(etSize)
@@ -179,44 +196,58 @@ class ShapesDialog(
             addView(etRotation)
             addView(tourNote)
             addView(etText)
-            pitchLabel.text = "Letter pitch (m), start of one letter to the next"
             addView(pitchLabel)
             addView(etPitch)
+            // under the choices and inside the scroll, so a short screen can always reach them
+            addView(buttons)
         }
+        // a smaller font so more fits; labels and notes smaller still
+        radios.values.forEach { it.textSize = 13f }
+        listOf(etSize, etRotation, etText, etPitch).forEach { it.textSize = 14f }
+        listOf(message, sizeLabel, rotationLabel, tourNote, pitchLabel).forEach { it.textSize = 12f }
+        listOf(sizeLabel, rotationLabel, tourNote, pitchLabel).forEach { it.setPadding(0, dp(6), 0, 0) }
         updatePitchHint()
-        MaterialAlertDialogBuilder(activity)
+        val scroll = ScrollView(activity).apply {
+            isFillViewport = true
+            addView(content)
+        }
+        val dialog = MaterialAlertDialogBuilder(activity)
             .setTitle("Shapes & text")
-            .setMessage(
-                "Centered on the middle of the map, or around the points in view. Replaces the current waypoints."
-            )
-            .setView(content)
-            .setPositiveButton("Create") { _, _ ->
-                val shape = picked
-                stashSize()
-                prefs.shape = shape
-                prefs.rotationDeg = etRotation.text.toString().trim()
-                prefs.text = etText.text.toString().trim()
-                prefs.pitchM = etPitch.text.toString().trim()
-                val size = if (shape.sized) etSize.text.toString().toDoubleOrNull() else CircleTour.OUTER_M
-                if (size == null || size !in 5.0..5000.0) {
-                    toast("Size must be between 5 and 5000 m")
-                    return@setPositiveButton
-                }
-                val rotation = etRotation.text.toString().toDoubleOrNull() ?: 0.0
-                val pitchText = etPitch.text.toString().trim()
-                val pitch = if (shape == Shape.TEXT && pitchText.isNotEmpty()) {
-                    val p = pitchText.toDoubleOrNull()
-                    if (p == null || p !in 1.0..10000.0) {
-                        toast("Pitch must be between 1 and 10000 m, or blank for the default")
-                        return@setPositiveButton
-                    }
-                    p
-                } else {
-                    null
-                }
-                onApply(shape, size, rotation, etText.text.toString().trim(), pitch)
+            .setView(scroll)
+            .create()
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnCreate.setOnClickListener {
+            val shape = picked
+            stashSize()
+            prefs.shape = shape
+            prefs.rotationDeg = etRotation.text.toString().trim()
+            prefs.text = etText.text.toString().trim()
+            prefs.pitchM = etPitch.text.toString().trim()
+            val size = if (shape.sized) etSize.text.toString().toDoubleOrNull() else CircleTour.OUTER_M
+            if (size == null || size !in 5.0..5000.0) {
+                toast("Size must be between 5 and 5000 m")
+                return@setOnClickListener
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            val rotation = etRotation.text.toString().toDoubleOrNull() ?: 0.0
+            val pitchText = etPitch.text.toString().trim()
+            val pitch = if (shape == Shape.TEXT && pitchText.isNotEmpty()) {
+                val p = pitchText.toDoubleOrNull()
+                if (p == null || p !in 1.0..10000.0) {
+                    toast("Pitch must be between 1 and 10000 m, or blank for the default")
+                    return@setOnClickListener
+                }
+                p
+            } else {
+                null
+            }
+            // a bad value keeps the dialog open to fix it; a good one closes it
+            dialog.dismiss()
+            onApply(shape, size, rotation, etText.text.toString().trim(), pitch)
+        }
+        dialog.show()
+    }
+
+    private companion object {
+        const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
     }
 }

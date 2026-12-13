@@ -362,7 +362,7 @@ class MainActivitySmokeTest {
         val dlg = ShadowDialog.getLatestDialog() as AlertDialog
         val tour = findRadio(dlg.window!!.decorView, Shape.CIRCLE_TOUR.label)
         tour.isChecked = true
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        button(dlg, "Create").performClick()
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() // dialog buttons post their click
         assertEquals(android.view.View.VISIBLE, act.findViewById<android.view.View>(R.id.tourBar).visibility)
 
@@ -405,10 +405,46 @@ class MainActivitySmokeTest {
 
         // the pick is what gets created
         spiral.isChecked = true
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        button(dlg, "Create").performClick()
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(Shape.SPIRAL, Prefs(ctx).shape)
         assertTrue(header(act), header(act).startsWith("Route: ") && !header(act).startsWith("Route: 0 "))
+    }
+
+    private fun button(dlg: AlertDialog, label: String) = findAll(dlg.window!!.decorView)
+        .filterIsInstance<android.widget.Button>().single { it.text == label }
+
+    @Test
+    fun shapesDialogScrollsWithItsButtonsUnderTheChoicesAndABadSizeKeepsItOpen() {
+        val act = launch()
+        act.findViewById<android.view.View>(R.id.btnModeRoute).performClick()
+        act.findViewById<android.view.View>(R.id.btnShapes).performClick()
+        val dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        assertTrue("no stock buttons below the scroll", dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.isShown != true)
+        val create = button(dlg, "Create")
+        val cancel = button(dlg, "Cancel")
+        var p: android.view.ViewParent? = create.parent
+        while (p != null && p !is android.widget.ScrollView) p = p.parent
+        assertTrue("Create is inside the scroll", p is android.widget.ScrollView)
+        assertTrue(
+            findRadio(dlg.window!!.decorView, Shape.SPIRAL.label).textSize <
+                android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP,
+                    14f,
+                    act.resources.displayMetrics
+                )
+        )
+
+        findRadio(dlg.window!!.decorView, Shape.SPIRAL.label).isChecked = true
+        val size = findAll(dlg.window!!.decorView).filterIsInstance<android.widget.EditText>().first { it.isShown }
+        size.setText("1")
+        create.performClick()
+        idle()
+        assertTrue("a bad size keeps the dialog open", dlg.isShowing)
+        cancel.performClick()
+        idle()
+        assertTrue(!dlg.isShowing)
+        assertEquals("Route: 0 waypoints", header(act))
     }
 
     private fun findRadio(v: android.view.View, label: String): android.widget.RadioButton {
