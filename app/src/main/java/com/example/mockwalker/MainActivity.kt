@@ -271,7 +271,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createTour() {
-        val pts = CircleTour.build(tourCentersInView())
+        val pts = CircleTour.build(tourCentersInView(), prefs.tourRings)
         if (pts.size < 2) {
             toast("Tap the map to place circle centers first, or pan and zoom so they show")
             return
@@ -295,14 +295,15 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** While placing centers: each center as a dot with its 40 m and 20 m circles. */
+    /** While placing centers: each center as a dot with its circles. */
     private fun redrawTourCenters() {
         tourOverlays.forEach { b.map.overlays.remove(it) }
         tourOverlays.clear()
         if (!pickingTour || mode != Mode.ROUTE) return
         val ringColor = Color.argb(200, 216, 27, 96)
+        val radii = prefs.tourRings.radii
         val rings = tourCenters.flatMap { c ->
-            listOf(CircleTour.OUTER_M, CircleTour.INNER_M).map { r ->
+            radii.map { r ->
                 Polygon().apply {
                     fillPaint.color = Color.TRANSPARENT
                     outlinePaint.color = ringColor

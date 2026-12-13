@@ -36,6 +36,14 @@ class Prefs(private val sp: SharedPreferences) {
     var rotationDeg by StringPref("rotation_deg", "0")
     var text by StringPref("text", "")
     var pitchM by StringPref("pitch_m", "") // blank = ShapeGen default
+    var tourInnerM by StringPref("tour_inner_m", "15")
+    var tourRingCount by StringPref("tour_ring_count", "2")
+    var tourSpacingM by StringPref("tour_spacing_m", "20")
+
+    /** The circle tour's rings as last set in the Shapes dialog; anything unreadable falls back to the default. */
+    val tourRings: CircleTour.Rings get() = runCatching {
+        CircleTour.Rings(tourInnerM.toDouble(), tourRingCount.toInt(), tourSpacingM.toDoubleOrNull() ?: 0.0)
+    }.getOrDefault(CircleTour.Rings.DEFAULT)
 
     companion object {
         /** Puts a stored value back on a slider's grid; Slider throws on anything off its step or range. */

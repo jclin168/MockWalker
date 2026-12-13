@@ -169,7 +169,7 @@ Every saved route and place is always drawn on the map in teal, in every mode.
 | Spiral | Radius, rotation | Once |
 | Triangle / Pentagon / Hexagon | Radius, rotation | Loop |
 | Text | Letter height, rotation, text, letter pitch | Once |
-| Circle tour | Circle centers you place on the map (fixed 40 m and 20 m circles) | Loop |
+| Circle tour | Circle centers you place on the map (innermost radius, number of circles, spacing; default 15 m and 35 m) | Loop |
 
 - Radius or letter height can be 5 to 5000 m. Rotation is in degrees, clockwise; at 0 the first vertex
   points due north, and text reads west to east.
@@ -182,18 +182,22 @@ Every saved route and place is always drawn on the map in teal, in every mode.
   smaller than that keeps little more than its two ends.
 
 **Circle tour** builds one closed, single-stroke loop around circle centers you place by hand:
-1. Shapes › **Circle tour** › Create. The panel switches to **Cancel / Clear / Create tour**.
-2. Tap the map to place circle centers; each shows its 40 m and 20 m circles. Tap a center again to remove
+1. Shapes › **Circle tour**, set the circles, then Create. The panel switches to **Cancel / Clear / Create tour**.
+   - **Innermost circle radius** (1–1000 m, default 15 m)
+   - **Number of circles**, spreading outward from the innermost (1–10, default 2)
+   - **Spacing between circles** (1–1000 m, default 20 m), so the default circles are 15 m and 35 m
+2. Tap the map to place circle centers; each shows its circles. Tap a center again to remove
    it. Tapping a landmark puts a center exactly on it. **Clear** removes all centers.
 3. Pan and zoom so the centers you want are **visible on the map**; centers outside the view are left out.
 4. Tap **Create tour**. **Cancel** leaves without changing the route.
 
 Circle centers are their own kind of point, separate from landmarks and waypoints, and they are kept for
-next time. Every center in view becomes the center of a 40 m and a 20 m circle. The points are visited
+next time. Every center in view gets the circles set in the dialog. The points are visited
 in the order with the shortest total length (the exact best order for up to 8 points, a very good one beyond).
-At each point the walker arrives on the 40 m circle at the spot facing the previous point, walks the whole
-circle round to the spot facing the next point, steps 20 m in, walks the whole 20 m circle, steps back out,
-and heads straight for the next point's 40 m circle. After the last point it walks straight back to the first,
+At each point the walker arrives on the outermost circle at the spot facing the previous point, walks the
+whole circle round to the spot facing the next point, steps in to each smaller circle in turn and walks it all
+the way round, steps from the innermost straight back out, and heads straight for the next point's outermost
+circle. After the last point it walks straight back to the first,
 and the loop repeats. Centers at the same spot count once. The current waypoints are replaced by the loop.
 
 ### Move, cut / paste, rotate

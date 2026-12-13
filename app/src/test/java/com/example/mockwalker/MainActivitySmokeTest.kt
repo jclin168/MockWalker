@@ -411,6 +411,35 @@ class MainActivitySmokeTest {
         assertTrue(header(act), header(act).startsWith("Route: ") && !header(act).startsWith("Route: 0 "))
     }
 
+    @Test
+    fun circleTourRingFieldsAreSavedAndUsedAndBadOnesKeepTheDialogOpen() {
+        val c = GeoPoint(25.0, 121.5)
+        val act = launch()
+        showAt(act, c)
+        act.findViewById<android.view.View>(R.id.btnModeRoute).performClick()
+        act.findViewById<android.view.View>(R.id.btnShapes).performClick()
+        val dlg = ShadowDialog.getLatestDialog() as AlertDialog
+        findRadio(dlg.window!!.decorView, Shape.CIRCLE_TOUR.label).isChecked = true
+        val fields = findAll(dlg.window!!.decorView).filterIsInstance<android.widget.EditText>().filter { it.isShown }
+        assertEquals("inner, count, spacing", listOf("15", "2", "20"), fields.map { it.text.toString() })
+        fields[1].setText("0")
+        button(dlg, "Create").performClick()
+        idle()
+        assertTrue("0 circles is refused", dlg.isShowing)
+        fields[0].setText("10")
+        fields[1].setText("3")
+        fields[2].setText("5")
+        button(dlg, "Create").performClick()
+        idle()
+        assertTrue(!dlg.isShowing)
+        assertEquals(CircleTour.Rings(10.0, 3, 5.0), Prefs(ctx).tourRings)
+
+        act.onMapTap(c)
+        act.findViewById<android.view.View>(R.id.btnTourCreate).performClick()
+        val n = Regex("""Route: (\d+) waypoints""").find(header(act))!!.groupValues[1].toInt()
+        assertEquals(CircleTour.build(listOf(c), CircleTour.Rings(10.0, 3, 5.0)).size, n)
+    }
+
     private fun button(dlg: AlertDialog, label: String) = findAll(dlg.window!!.decorView)
         .filterIsInstance<android.widget.Button>().single { it.text == label }
 
